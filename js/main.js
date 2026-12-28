@@ -1,0 +1,92 @@
+// 進入點：把 session（遊戲與連線）、view（3D）、hud、ui、輸入、聲音接起來。
+import { HUMAN } from './config.js';
+import { createSession, loadName, saveName, codeFromUrl, linkFor, cleanName, okCode } from './session.js';
+import { View } from './view.js';
+import { Hud } from './hud.js';
+import { Ui } from './ui.js';
+import { Input } from './input.js';
+import * as snd from './sound.js';
+import { offlineTransport } from './net.js';
+
+const q = new URLSearchParams(location.search), $ = i => document.getElementById(i), T = window.SHEEP_TEST || null;
+const view = new View($('gl')), hud = new Hud(); let face = 0, s = null, frame = null, mig = null, mode = 'home', roleTip = 0, fireT = 0, seq = 0, lastMine = null, ready = false;
+const room = () => s?.room || null, meP = () => room()?.players.find(p => p.id === s.me), nameOf = id => room()?.players.find(p => p.id === id)?.name || (frame === menu ? '' : '玩家'), skinOf = id => frame === menu ? id : room()?.players.find(p => p.id === id)?.skin || 0;
+
+/* 首頁與等待室的展示角色 */
+const man = (id, role, x, z, yaw) => ({ id, role, x, y: 0, z, yaw, vx: 0, vz: 0, hp: 1, hpMax: 1, cd: [0, 0, 0], cdMax: [1, 1, 1], act: 'idle', actT: 0, inv: 0 });
+const menu = { phase: null, timeLeft: 60, shots: [], warns: [], wools: [], actors: [man(9, 'nian', 0, 4.4, .12), man(0, 'human', -1.75, 5.5, .3), man(1, 'human', 1.75, 5.5, -.3), man(2, 'human', -2.75, 4.4, .5), man(3, 'human', 2.75, 4.4, -.5)] };
+
+const act = {
+  click() { snd.unlock(); snd.play('click'); }, mute() { snd.unlock(); snd.setMuted(!snd.isMuted()); return snd.isMuted(); },
+  name(v) { const n = saveName(v); if (!n) { ui.err('請輸入 1～8 個字的名字'); $('name').focus(); return null; } $('name').value = n; return n; },
+  host(v) { const n = this.name(v); if (n) this.enter(n, x => x.host(), '正在開房間'); },
+  join(v, c) { const n = this.name(v); if (!n) return; if (!okCode(c)) { ui.err('房號是 6 位數字'); return; } this.enter(n, x => x.join(c), '正在加入房間 ' + c); },
+  async enter(name, go, text) {
+    const my = ++seq; ui.err(''); ui.busy(text, null, true); if (s) s.leave(); const x = make(name);
+    try { await go(x); if (my !== seq) { x.leave(); return; } s = x; mig = null; ui.busy(null); try { history.replaceState(null, '', linkFor(x.code).replace(location.origin, '') + (q.has('debug') ? '&debug' : '')); } catch { } phase(room().phase); refresh(); }
+    catch (e) { if (my !== seq) return; ui.busy(null); ui.err(e.message || '連線失敗，請再試一次'); if (e.code === undefined) console.error(e); }
+  },
+  cancel() { seq++; ui.busy(null); }, clearLink() { history.replaceState(null, '', location.pathname); },
+  volunteer() { s?.setVolunteer(!meP()?.volunteer); }, start() { s?.start(); }, restart() { s?.restart(); }, toLobby() { s?.toLobby(); }, kick(id) { s?.kick(id); }, pick(o) { if (s?.isHost) s.setPick(o); },
+  toggle(id) { const p = room().pick, l = p.ids.includes(id) ? p.ids.filter(i => i !== id) : [...p.ids, id]; if (l.length > 3) return ui.toast('最多指定 3 隻年獸'); s.setPick({ mode: 'manual', ids: l }); },
+  leave() { s?.leave(); },
+};
+const ui = new Ui(act); ui.mute(snd.isMuted());
+const input = new Input({ zone: $('zone'), stick: $('stick'), knob: $('knob'), buttons: hud.btn, onSkill: i => { snd.unlock(); if (mig || !s) return; const a = frame?.actors.find(a => a.id === s.me), ok = a && a.cd[i] <= .2 && ['idle', 'run', 'throw', 'puff', 'dash'].includes(a.act); sendInput(); s.skill(i); hud.press(i, ok); if (ok) navigator.vibrate?.(12); else { snd.play('no', .5); hud.deny(i); } }, aim: {
+  uses: i => i === 2 && meP()?.role === 'human',
+  start: i => { snd.unlock(); const a = mine_(), ok = canAim(a) && a.cd[i] <= .2; if (!ok) { snd.play('no', .5); hud.deny(i); if (a?.cd[i] > .2 && room()?.phase === 'play') hud.say('冷卻中'); } return ok; },
+  show: A => { hud.aim(A); view.hold = !!A; if (!A) view.fx.aim(null); }, inCancel: (x, y) => hud.inCancel(x, y),
+  fire: A => { if (!canAim(mine_())) return; const y = aimYaw(A); sendInput(); s.skill(A.i, y); face = y; hud.press(A.i, true); navigator.vibrate?.(12); } } });
+const mine_ = () => frame?.actors.find(a => a.id === s?.me), canAim = a => !!s && !!a && !mig && room()?.phase === 'play' && !['fly', 'down', 'dead', 'rocket_warn', 'rocket'].includes(a.act);
+/** 拖曳方向以鏡頭為準換成世界方向；沒拖就是面向 */
+const aimYaw = A => A.drag ? view.camYaw - Math.atan2(A.dx, -A.dy) : (Math.hypot(input.x, input.y) > .05 ? face : mine_()?.yaw ?? face);
+
+function make(name) {
+  const o = { name }; if (T?.transport) o.transport = T.transport; else if (q.has('bots')) { o.transport = offlineTransport(); o.bots = Math.min(11, +q.get('bots') || 3); }
+  const x = createSession(o), mine = f => (...a) => { if (s === x) f(...a); };
+  x.on('change', mine(refresh)); x.on('phase', mine(phase)); x.on('event', mine(event)); x.on('migrate', mine(m => { mig = m.state === 'waiting' || m.state === 'chosen' ? m : null; ui.migrate(m, nameOf, x.me); input.enable(playing()); if (m.state === 'resumed' && m.newHostId) ui.toast(m.newHostId === x.me ? '你是新的房主' : '新房主：' + nameOf(m.newHostId)); }));
+  x.on('error', mine(e => ui.toast(e.msg || e.message || '發生錯誤'))); x.on('end', mine(e => { s = null; mig = null; ui.migrate(null); ui.ask(false); home(); if (e.why !== 'left') ui.err(e.msg); })); return x;
+}
+const playing = () => !!s && !mig && ['countdown', 'play'].includes(room()?.phase) && ['human', 'nian'].includes(meP()?.role) && !(frame?.actors.find(a => a.id === s.me)?.act === 'dead');
+function home() { mode = 'home'; snd.music(false); view.fx.clear(); view.snap = true; view.shift(1, .7); hud.show(false); input.enable(false); document.body.dataset.at = 'home'; ui.screen('home'); ui.home(loadName(), codeFromUrl()); try { if (!codeFromUrl()) history.replaceState(null, '', location.pathname + (q.has('debug') || q.has('bots') ? location.search : '')); } catch { } }
+function phase(p) {
+  if (p === 'lobby') { mode = 'lobby'; snd.music(false); view.fx.clear(); view.snap = true; view.shift(0, 0); hud.show(false); document.body.dataset.at = 'lobby'; ui.screen('lobby'); }
+  else if (p === 'countdown' || p === 'play') {
+    if (mode !== 'game') { mode = 'game'; hud.show(true); document.body.dataset.at = 'game'; ui.screen(null); } if (p === 'countdown') { view.fx.clear(); view.snap = true; view.shift(0, 0); lastMine = null; face = meP()?.role === 'nian' ? 0 : Math.PI; }
+    const r = meP()?.role; hud.setRole(r); if (p === 'countdown') { r === 'nian' ? hud.tip('你是年獸', '撐過 60 秒，不要被炸到血量歸零') : r === 'human' ? hud.tip('你是一般人', '在 60 秒內用鞭炮和沖天炮炸倒年獸') : hud.tip('旁觀中', '下一局就能上場'); roleTip = 3.3; } else { hud.count('開始！'); snd.play('go'); setTimeout(() => hud.count(''), 700); if (r === 'spectator') { hud.tip('旁觀中', '下一局就能上場'); roleTip = 1e9; } }
+  } else if (p === 'result') { const win = room().result?.winner, r = meP()?.role; mode = 'result'; snd.music(false); hud.show(false); document.body.dataset.at = 'result'; ui.screen('result'); snd.play(r === win || r === 'spectator' ? 'win' : 'lose'); view.fx.finale(18, bang); fireT = 9; view.shift(1, 1); view.snap = true; const w = frame?.actors.find(b => b.id === s.me && b.role === win) || frame?.actors.find(b => b.role === win && b.act !== 'dead'); view.orbit = (w?.yaw || 0) - .35; }
+  input.enable(playing()); refresh();
+}
+function refresh() { const r = room(); if (!r) return; if (r.phase === 'lobby') ui.lobby(r, s.me, s.isHost, typeof s.link === 'string' ? s.link : linkFor(r.code)); else if (r.phase === 'result') ui.result(r, s.me, s.isHost); }
+const vol = e => { const p = view.look; return 1 / (1 + Math.hypot(e.x - p.x, e.z - p.z) * .09); }, bang = f => snd.play('firework', .5);
+function event(e) {
+  const F = view.fx, me = s.me, v = vol(e), get = () => view.at(e.id);
+  if (e.t === 'boom') { F.boom(e.x, e.y, e.z, e.r || 1.8); F.shake = Math.max(F.shake, Math.min(1, v * 1.2 - .3)); snd.play('boom', v); }
+  else if (e.t === 'hit') { F.wool(e.x, 1.25, e.z); F.scraps(e.x, 1.3, e.z, 14, 4, 6); view.actors.get(e.id)?.hit?.(); snd.play('hit', v); if (e.id === me) { hud.flash(); hud.say(`被炸到了！剩 ${Math.max(0, e.hp)} 滴`); navigator.vibrate?.(90); F.shake = 1; } else if (e.by === me) hud.say('炸到年獸了！'); }
+  else if (e.t === 'knock') { F.hitStar(e.x, 1, e.z); snd.play('knock', v); if (e.id === me) { hud.flash(); hud.say(e.kind === 'reflect' ? '被彈回來的炮炸飛了！' : e.kind === 'butt' ? '被年獸頂飛了！' : '被年獸撞飛了！'); navigator.vibrate?.(90); F.shake = 1; } else if (e.by === me) hud.say(e.kind === 'reflect' ? '反彈成功！' : e.kind === 'butt' ? '頂飛了！' : '撞飛了！'); }
+  else if (e.t === 'reflect') { F.reflect(e.x, e.y, e.z); snd.play('reflect', v); } else if (e.t === 'puff') { F.reflect(e.x, .9, e.z); snd.play('puff', v); } else if (e.t === 'charge') { F.wind(get, true); snd.play('charge', v); } else if (e.t === 'dash') { F.wind(get, false); snd.play('dash', v); }
+  else if (e.t === 'butt') { const a = get(); if (a) for (let i = -1; i < 2; i++) F.P.foot.add(a.x + Math.sin(a.yaw + i * .5) * 1.3, .05, a.z + Math.cos(a.yaw + i * .5) * 1.3, { vx: Math.sin(a.yaw + i * .5) * 3, vz: Math.cos(a.yaw + i * .5) * 3, drag: 3, s0: 1, s1: 3, life: .45, color: '#ffdcc0' }); snd.play('butt', v); }
+  else if (e.t === 'throw') snd.play('throw', v); else if (e.t === 'rocket') { F.rocketLaunch(e.x, e.z, e.yaw); snd.play('rocket', v); } else if (e.t === 'pickup') { F.P.glow.add(e.x, .6, e.z, { s0: .5, s1: 1.8, life: .35, color: '#fff0c8', vy: 1 }); if (e.by === me) { snd.play('pickup'); hud.say('撿到羊毛'); } } else if (e.t === 'dead') { F.boom(e.x, 1, e.z, 2.6); F.wool(e.x, 1.2, e.z); F.scraps(e.x, 1.5, e.z, 60, 6, 8); snd.play('dead', v); hud.say(e.id === me ? '你倒下了，改為旁觀' : `${nameOf(e.id)} 被炸倒了！`); if (e.id === me) input.enable(false); }
+}
+/** 螢幕方向換成世界方向；沒推搖桿時維持原本面向 */
+function sendInput() { const i = input.read(), l = Math.min(1, Math.hypot(i.x, i.y)), c = view.camYaw; let mx = 0, mz = 0; if (l > .05) { const a = c - Math.atan2(i.x, i.y); mx = Math.sin(a) * l; mz = Math.cos(a) * l; face = a; } s.input({ mx, mz, yaw: face }); }
+
+let last = performance.now(), perfT = 0, sumMs = 0, nMs = 0, dustT = 0;
+function loop(now) {
+  requestAnimationFrame(loop); const ms = now - last; last = now; if (document.hidden) return; const dt = Math.min(.05, ms / 1000); view.measure(ms); if (ms < 500) { sumMs += ms; nMs++; } if ((perfT += dt) > 1 && nMs) { perfT = 0; s?.reportPerf({ frameMs: sumMs / nMs }); sumMs = nMs = 0; }
+  const r = room(), live = s && r && r.phase !== 'lobby'; if (live && !mig && playing()) sendInput(); const f = live ? s.frame(now) : null; if (s && !live) s.frame(now); if (!s) mig = null;
+  if (live && f.actors.length) frame = f; else if (!live) frame = menu; const a = live ? frame.actors.find(a => a.id === s.me) : null; if (a && a !== lastMine) { if (!lastMine || ['fly', 'down', 'charge', 'dash'].includes(a.act)) face = a.yaw; lastMine = a; }
+  // 腳步與衝刺的揚塵
+  if (live && (dustT -= dt) <= 0) { dustT = .07; for (const b of frame.actors) { const v = Math.hypot(b.vx, b.vz), P = view.fx.P; if (b.act === 'charge' || b.act === 'dash') { P.foot.add(b.x, .05, b.z, { s0: 1, s1: b.role === 'nian' ? 3.4 : 2, life: .5, vy: .3, ry: Math.random() * 6, color: '#ffe0c6' }); if (b.act === 'charge') P.trail.add(b.x, .02, b.z, { s0: .5, s1: 1.1, life: .4, ry: b.yaw, color: '#ffdcc0' }); } else if (v > 3 && b.act === 'run' && Math.random() < .22) P.foot.add(b.x, .03, b.z, { s0: .5, s1: 1.1, life: .35, ry: Math.random() * 6, color: '#f0cdb0' }); } }
+  const win = r?.result?.winner, watch = a && a.act !== 'dead' && r.phase !== 'result', best = win && frame.actors.find(b => b.id === s.me && b.role === win) || win && frame.actors.find(b => b.role === win && b.act !== 'dead') || a; if (input.aim) { input.aimKeys(); if (!canAim(a)) input.aimEnd(false); } view.update(mig ? 0 : dt, frame, { me: r?.phase === 'result' ? best?.id : s?.me, skinOf, mode: !live ? 'menu' : r.phase === 'result' ? 'result' : watch ? 'follow' : 'watch', mood: r?.phase === 'result' ? b => ['dead', 'fly', 'down'].includes(b.act) ? null : b.role === win ? 'cheer' : 'sad' : null });
+  if (input.aim) { const g = view.at(s.me); if (g) view.fx.aim({ x: g.x, z: g.z, yaw: aimYaw(input.aim), len: HUMAN.rocket.range, width: HUMAN.rocket.width, off: input.aim.out }); }
+  if (live && r.phase !== 'result') { hud.update(f, s.me, nameOf); if (r.phase === 'countdown' && f.pre > 0) { if (hud.count('' + Math.ceil(f.pre))) snd.play('tick'); } if (r.phase === 'play') snd.music(!mig, f.timeLeft <= 10); if (roleTip > 0 && (roleTip -= dt) <= 0) hud.tip(); if (a?.act === 'dead' && input.on) input.enable(false); }
+  if (mode === 'result' && (fireT -= dt) <= 0) { fireT = .9; view.fx.finale(1, bang); }
+  hud.names(view, live ? frame.actors : [], s?.me, nameOf); view.render();
+}
+document.addEventListener('pointerdown', () => snd.unlock(), { passive: true });
+(async () => {
+  ui.busy('載入中', 0); try { await view.load(p => ui.busy('載入中', p)); } catch (e) { console.error(e); ui.busy('載入失敗，請重新整理網頁', null); return; }
+  if (q.has('q')) { view.lock = true; view.setLevel(+q.get('q') || 0); } frame = menu; ui.busy(null); home(); ready = true; last = performance.now(); requestAnimationFrame(loop);
+})();
+if (q.has('debug')) window.sheep = { view, hud, ui, act, input, get s() { return s; }, get frame() { return frame; }, get ready() { return ready; }, menu, cleanName };

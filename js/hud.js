@@ -1,0 +1,41 @@
+// 遊戲中的介面：時間、年獸血量、技能鈕、提示、頭頂名字。名字一律用 textContent。
+const $ = i => document.getElementById(i), svg = d => `<svg viewBox="0 0 48 48" fill="none" stroke="#fff3d6" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICON = {
+  charge: '<path d="M4 16h10M2 24h9M4 32h10"/><path d="M20 12c9-5 21 1 21 12s-12 17-21 12"/><path d="M27 19c5-1 8 2 7 6s-6 5-8 2"/>', butt: '<path d="M24 42V20M15 28l9-9 9 9"/><path d="M8 20C6 10 13 5 19 8M40 20c2-10-5-15-11-12"/>', puff: '<path d="M14 35a8 8 0 0 1-3-15 9 9 0 0 1 14-9 9 9 0 0 1 13 9 8 8 0 0 1-3 15 9 9 0 0 1-11 3 9 9 0 0 1-10-3z"/><path d="M20 24c2-4 9-3 8 1s-6 3-5 0"/>',
+  dash: '<path d="M10 12l12 12-12 12M24 12l12 12-12 12"/>', throw: '<rect x="15" y="19" width="17" height="22" rx="3" fill="#ffc861" stroke="#fff3d6" transform="rotate(14 24 30)"/><path d="M27 18c1-7 6-8 9-5M37 6v3M43 9l-3 2M43 16l-3-1"/>', rocket: '<path d="M34 6c5 1 7 3 8 8L26 30l-8-8z" fill="#ffc861"/><path d="M18 22l-7 2 5 5M26 30l-2 7-5-5M14 34L6 42"/>',
+};
+const SKILL = { nian: [['charge', '衝撞'], ['butt', '頂'], ['puff', '變澎']], human: [['dash', '衝刺'], ['throw', '丟鞭炮'], ['rocket', '沖天炮']] };
+export class Hud {
+  constructor() { this.root = $('hud'); this.labels = new Map(); this.box = $('skills'); this.btn = [0, 1, 2].map(() => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<div></div><i></i><span></span><b></b>'; this.box.append(b); return b; }); this.kind = null; this.t = -1; this.cdT = ['', '', '']; this.foes = new Map(); this.cn = null; }
+  setRole(k) {
+    if (this.kind === k) return; this.kind = k; this.box.hidden = !SKILL[k]; $('zone').hidden = !SKILL[k];
+    if (SKILL[k]) SKILL[k].forEach(([i, n], j) => { const b = this.btn[j]; b.firstChild.innerHTML = svg(ICON[i]); b.children[2].textContent = n; b.setAttribute('aria-label', n); b.classList.remove('cool'); this.cdT[j] = ''; });
+  }
+  show(v) { this.root.hidden = !v; if (!v) { this.kind = null; $('role').textContent = ''; $('count').textContent = ''; this.cn = null; } }
+  tip(title, text) { const e = $('role'); e.textContent = ''; if (!title) return; const b = document.createElement('b'); b.textContent = title; e.append(b, text); }
+  say(t) { const e = $('say'); e.textContent = t; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); }
+  flash() { const e = $('flash'); e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); }
+  count(v) { if (v === this.cn) return false; this.cn = v; const e = $('count'); e.textContent = v; e.classList.remove('pop'); if (v !== '') { void e.offsetWidth; e.classList.add('pop'); } return v !== ''; }
+  /** 瞄準中：按鈕外圈的方向盤與取消區 */
+  aim(A) { const e = $('aimpad'), c = $('acancel'); e.hidden = c.hidden = !A; if (!A) return; e.style.left = A.cx + 'px'; e.style.top = A.cy + 'px'; const l = Math.hypot(A.dx, A.dy), k = l > 58 ? 58 / l : 1; e.firstChild.style.transform = `translate(${A.dx * k}px,${A.dy * k}px)`; e.classList.toggle('out', A.out); c.classList.toggle('on', A.out); }
+  inCancel(x, y) { const r = $('acancel').getBoundingClientRect(); return r.width > 0 && Math.hypot(x - r.x - r.width / 2, y - r.y - r.height / 2) < r.width / 2 + 10; }
+  deny(i) { const b = this.btn[i]; b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); }
+  press(i, ok) { const b = this.btn[i]; if (ok) { b.classList.remove('go'); void b.offsetWidth; b.classList.add('go'); } }
+  /** 每幀更新；只有值變了才碰 DOM */
+  update(f, me, nameOf) {
+    const t = Math.ceil(f.timeLeft - .001); if (t !== this.t) { this.t = t; $('timer').firstChild.textContent = t; $('timer').classList.toggle('hot', t <= 10 && f.phase === 'play'); }
+    const a = f.actors.find(a => a.id === me); if (a && SKILL[this.kind]) for (let i = 0; i < 3; i++) { const c = a.cd[i], m = a.cdMax[i] || 1, s = c > .05 ? (c >= 1 ? '' + Math.ceil(c) : c.toFixed(1)) : ''; if (s || this.cdT[i]) this.btn[i].style.setProperty('--k', 1 - Math.min(1, c / m)); if (s !== this.cdT[i]) { this.cdT[i] = s; this.btn[i].lastChild.textContent = s; this.btn[i].classList.toggle('cool', !!s); } }
+    const seen = new Set(); for (const n of f.actors) if (n.role === 'nian') { seen.add(n.id); let e = this.foes.get(n.id); if (!e) { const d = document.createElement('div'); d.className = 'foe'; d.innerHTML = '<div><span></span><b></b></div><i></i>'; $('foes').append(d); e = { d, hp: -1 }; this.foes.set(n.id, e); d.classList.toggle('me', n.id === me); } const nm = nameOf(n.id); if (e.nm !== nm) e.d.querySelector('span').textContent = e.nm = nm; if (e.hp !== n.hp) { e.hp = n.hp; e.d.querySelector('b').textContent = n.hp > 0 ? n.hp + '／' + n.hpMax : '倒下'; e.d.lastChild.style.setProperty('--k', n.hpMax ? n.hp / n.hpMax : 0); e.d.classList.toggle('dead', n.hp <= 0); } }
+    for (const [id, e] of this.foes) if (!seen.has(id)) { e.d.remove(); this.foes.delete(id); }
+  }
+  /** 頭頂名字 */
+  names(view, list, me, nameOf) {
+    const seen = new Set(); for (const a of list) {
+      const o = view.actors.get(a.id); if (!o) continue; let e = this.labels.get(a.id); if (!e) { e = { d: document.createElement('div'), nm: null, v: true }; $('labels').append(e.d); this.labels.set(a.id, e); } seen.add(a.id);
+      const nm = nameOf(a.id), c = (a.role === 'nian' ? 'nian' : '') + (a.id === me ? ' me' : ''); if (e.nm !== nm) { e.d.textContent = e.nm = nm; e.w = null; } if (e.c !== c) { e.d.className = e.c = c; e.w = null; }
+      const g = o.group.position, low = a.act === 'down' || a.act === 'dead', p = o.group.visible ? view.project(g.x, g.y + (low ? 1 : o.height + (o.puff || 0) * .6), g.z) : null, v = !!p; if (v !== e.v) { e.v = v; e.d.style.display = v ? '' : 'none'; } if (!v) continue; if (!e.w) e.w = e.d.offsetWidth;
+      const d = Math.hypot(g.x - view.cam.position.x, g.z - view.cam.position.z), s = Math.max(.72, Math.min(1.1, 9 / (d + 2))); e.d.style.transform = `translate(${(p[0] - e.w / 2).toFixed(1)}px,${(p[1] - 24).toFixed(1)}px) scale(${s.toFixed(2)})`;
+    }
+    for (const [id, e] of this.labels) if (!seen.has(id)) { e.d.remove(); this.labels.delete(id); }
+  }
+}

@@ -1,0 +1,20 @@
+// 訪客畫面：?room= 進場、QR Code 解碼、12 人 3 隻年獸、多點觸控、換房主（主動離開與突然消失）。假網路，約 1 分鐘。PW 資料夾要有 playwright-core、jsqr、pngjs
+import fs from 'node:fs'; import { open, sizes, outside, need, finish } from './view_env.mjs'; const jsQR = need('jsqr'), { PNG } = need('pngjs'), fails = [];
+await Promise.all(sizes.flatMap(z => [[...z, 'left'], [...z, 'lost']]).map(async ([w, h, how]) => {
+  const x = await open({ w, h, query: '&room=123456' }), { p, c, ms, done } = x, tag = `${x.tag} ${how}`, shot = n => x.shot(how + '_' + n), ok = (v, t) => { if (!v) fails.push(`${tag} ${t}`); };
+  try {
+    ok(await p.isVisible('#hlink') && (await p.textContent('#lcode')) === '123456', '網址房號沒有帶入'); await shot('1連結進場');
+    const code = await p.evaluate(async () => { const N = await import('./js/net.js'), X = await import('./js/session.js'), net = new N.FakeNet({ delay: 20 }), mk = name => X.createSession({ name, transport: net.transport(), store: null }); SHEEP_TEST.transport = net.transport(); const T = net.transport(); window.HT = T; window.H = X.createSession({ name: '王大明房主名字', transport: T, store: null }); await H.host(); window.G = []; for (let i = 0; i < 10; i++) { const g = mk(['小羊羊咩咩叫好嗎', 'WWWWWWWW', '阿公', '煙火王', '<b>粗體'][i % 5]); await g.join(H.code); G.push(g); } return H.code; });
+    await p.fill('#name', '我是訪客八個字'); await p.evaluate(v => { sheep.ui.linkCode = v; }, code); await p.tap('#hlink .big'); await p.waitForFunction('sheep.s?.room?.players.length===12'); await ms(700); await shot('2等待室');
+    const o = await outside(p); ok(!o.length, '等待室超出畫面：' + o); const im = PNG.sync.read(fs.readFileSync(x.file(how + '_2等待室'))), qr = jsQR(new Uint8ClampedArray(im.data), im.width, im.height)?.data, link = await p.evaluate(() => sheep.s.link); ok(qr === link && qr.includes('room=' + code), `QR 解出 ${qr}，應為 ${link}`); if (how === 'left') console.log(tag, 'QR 解出', qr);
+    await p.evaluate(() => { H.setPick({ mode: 'manual', ids: [2, 3, 4] }); H.start(); }); await p.waitForFunction("sheep.s.room.phase==='play'", null, { timeout: 15000 }); await ms(300);
+    const cdp = await c.newCDPSession(p), B = await p.evaluate(() => [...document.querySelectorAll('#skills button')].map(b => { const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })), T = (type, a) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: a.map(([x, y, id]) => ({ x, y, id })) });
+    await T('touchStart', [[100, h - 110, 1]]); await T('touchMove', [[100, h - 165, 1]]); await ms(150); await T('touchStart', [[100, h - 165, 1], [...B[0], 2]]); await ms(60); await T('touchStart', [[100, h - 165, 1], [...B[0], 2], [...B[1], 3]]); await ms(300);
+    const m = await p.evaluate(() => ({ y: sheep.input.y, cd: sheep.frame.actors.find(a => a.id === sheep.s.me).cd, down: document.querySelectorAll('#skills .down').length })); ok(m.y < -.9 && m.down === 2 && m.cd[0] > 3, '多點觸控 ' + JSON.stringify(m)); await shot('3遊戲'); await T('touchEnd', []);
+    const before = await p.evaluate(h => { const t = sheep.frame.timeLeft; if (h === 'left') H.leave(); else HT.down = true; return t; }, how);
+    await p.waitForFunction(() => !document.getElementById('migrate').hidden, null, { timeout: 9000 }); await ms(500); const head = await p.textContent('#mhead'); await shot('4換房主'); ok(how === 'left' ? head === '房主離開，正在選擇新的房主' : head === '房主離開或斷線，正在選擇新的房主', '換房主標題：' + head);
+    await p.waitForFunction(() => document.getElementById('migrate').hidden, null, { timeout: 20000 }); await ms(500); await shot('5接續'); const a = await p.evaluate(() => ({ n: sheep.s.room.hostId, ph: sheep.s.room.phase, t: sheep.frame.timeLeft })); ok(a.ph === 'play' && a.n !== 1 && before - a.t < 7, '沒有接續 ' + JSON.stringify({ before, ...a })); console.log(tag, '標題', head, '｜剩餘', before.toFixed(1), '→', a.t.toFixed(1), '新房主', a.n);
+  } catch (e) { fails.push(tag + ' ' + e.message); await shot('失敗'); }
+  const bad = await done(); fails.push(...bad.map(b => tag + ' ' + b)); console.log(tag, '主控台錯誤與警告', bad.length);
+}));
+finish('訪客與換房主測試', fails);

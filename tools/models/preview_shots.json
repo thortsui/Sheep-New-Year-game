@@ -1,0 +1,616 @@
+{
+ "out": "nian_sheep_preview",
+ "cols": 4,
+ "w": 480,
+ "h": 430,
+ "shots": [
+  {
+   "id": "nian_sheep",
+   "label": "年獸羊 正面",
+   "ang": 0,
+   "el": 0.08
+  },
+  {
+   "id": "nian_sheep",
+   "label": "側面",
+   "ang": 1.57,
+   "el": 0.1
+  },
+  {
+   "id": "nian_sheep",
+   "label": "背面",
+   "ang": 3.14,
+   "el": 0.2
+  },
+  {
+   "id": "nian_sheep",
+   "label": "斜前方",
+   "ang": 0.65,
+   "el": 0.25
+  },
+  {
+   "id": "nian_sheep",
+   "label": "跑步 側",
+   "ang": 1.57,
+   "el": 0.1,
+   "pose": {
+    "spine": [
+     4,
+     0,
+     0
+    ],
+    "neck": [
+     8,
+     0,
+     0
+    ],
+    "head": [
+     -8,
+     0,
+     0
+    ],
+    "jaw": [
+     8,
+     0,
+     0
+    ],
+    "frontUpper.L": [
+     -52,
+     0,
+     0
+    ],
+    "frontLower.L": [
+     14,
+     0,
+     0
+    ],
+    "frontUpper.R": [
+     -30,
+     0,
+     0
+    ],
+    "frontLower.R": [
+     34,
+     0,
+     0
+    ],
+    "backUpper.L": [
+     42,
+     0,
+     0
+    ],
+    "backLower.L": [
+     12,
+     0,
+     0
+    ],
+    "backFoot.L": [
+     10,
+     0,
+     0
+    ],
+    "backUpper.R": [
+     22,
+     0,
+     0
+    ],
+    "backLower.R": [
+     24,
+     0,
+     0
+    ],
+    "backFoot.R": [
+     6,
+     0,
+     0
+    ],
+    "tail_0": [
+     20,
+     0,
+     0
+    ],
+    "ear.L_0": [
+     0,
+     14,
+     0
+    ],
+    "ear.R_0": [
+     0,
+     -14,
+     0
+    ]
+   },
+   "info": 1
+  },
+  {
+   "id": "nian_sheep",
+   "label": "跑步 斜前",
+   "ang": 0.65,
+   "el": 0.2,
+   "pose": {
+    "spine": [
+     4,
+     0,
+     0
+    ],
+    "neck": [
+     8,
+     0,
+     0
+    ],
+    "head": [
+     -8,
+     0,
+     0
+    ],
+    "jaw": [
+     8,
+     0,
+     0
+    ],
+    "frontUpper.L": [
+     -52,
+     0,
+     0
+    ],
+    "frontLower.L": [
+     14,
+     0,
+     0
+    ],
+    "frontUpper.R": [
+     -30,
+     0,
+     0
+    ],
+    "frontLower.R": [
+     34,
+     0,
+     0
+    ],
+    "backUpper.L": [
+     42,
+     0,
+     0
+    ],
+    "backLower.L": [
+     12,
+     0,
+     0
+    ],
+    "backFoot.L": [
+     10,
+     0,
+     0
+    ],
+    "backUpper.R": [
+     22,
+     0,
+     0
+    ],
+    "backLower.R": [
+     24,
+     0,
+     0
+    ],
+    "backFoot.R": [
+     6,
+     0,
+     0
+    ],
+    "tail_0": [
+     20,
+     0,
+     0
+    ],
+    "ear.L_0": [
+     0,
+     14,
+     0
+    ],
+    "ear.R_0": [
+     0,
+     -14,
+     0
+    ]
+   }
+  },
+  {
+   "id": "nian_sheep",
+   "label": "低頭衝撞 側",
+   "ang": 1.57,
+   "el": 0.1,
+   "pose": {
+    "hips": [
+     2,
+     0,
+     0
+    ],
+    "chest": [
+     8,
+     0,
+     0
+    ],
+    "neck": [
+     42,
+     0,
+     0
+    ],
+    "head": [
+     4,
+     0,
+     0
+    ],
+    "frontUpper.L": [
+     -28,
+     0,
+     0
+    ],
+    "frontLower.L": [
+     20,
+     0,
+     0
+    ],
+    "frontUpper.R": [
+     14,
+     0,
+     0
+    ],
+    "frontLower.R": [
+     2,
+     0,
+     0
+    ],
+    "backUpper.L": [
+     24,
+     0,
+     0
+    ],
+    "backLower.L": [
+     -10,
+     0,
+     0
+    ],
+    "backUpper.R": [
+     -16,
+     0,
+     0
+    ],
+    "backLower.R": [
+     16,
+     0,
+     0
+    ],
+    "tail_0": [
+     -20,
+     0,
+     0
+    ]
+   },
+   "info": 1
+  },
+  {
+   "id": "nian_sheep",
+   "label": "低頭衝撞 斜前",
+   "ang": 0.65,
+   "el": 0.2,
+   "pose": {
+    "hips": [
+     2,
+     0,
+     0
+    ],
+    "chest": [
+     8,
+     0,
+     0
+    ],
+    "neck": [
+     42,
+     0,
+     0
+    ],
+    "head": [
+     4,
+     0,
+     0
+    ],
+    "frontUpper.L": [
+     -28,
+     0,
+     0
+    ],
+    "frontLower.L": [
+     20,
+     0,
+     0
+    ],
+    "frontUpper.R": [
+     14,
+     0,
+     0
+    ],
+    "frontLower.R": [
+     2,
+     0,
+     0
+    ],
+    "backUpper.L": [
+     24,
+     0,
+     0
+    ],
+    "backLower.L": [
+     -10,
+     0,
+     0
+    ],
+    "backUpper.R": [
+     -16,
+     0,
+     0
+    ],
+    "backLower.R": [
+     16,
+     0,
+     0
+    ],
+    "tail_0": [
+     -20,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "id": "nian_sheep",
+   "label": "張嘴 側",
+   "ang": 1.4,
+   "el": 0.05,
+   "pose": {
+    "neck": [
+     -8,
+     0,
+     0
+    ],
+    "head": [
+     -14,
+     0,
+     0
+    ],
+    "jaw": [
+     34,
+     0,
+     0
+    ],
+    "tail_0": [
+     -15,
+     0,
+     0
+    ]
+   },
+   "box": [
+    [
+     -0.5,
+     0.6,
+     0.35
+    ],
+    [
+     0.5,
+     1.6,
+     1.2
+    ]
+   ],
+   "info": 1
+  },
+  {
+   "id": "nian_sheep",
+   "label": "張嘴 斜前",
+   "ang": 0.55,
+   "el": 0.02,
+   "pose": {
+    "neck": [
+     -8,
+     0,
+     0
+    ],
+    "head": [
+     -14,
+     0,
+     0
+    ],
+    "jaw": [
+     34,
+     0,
+     0
+    ],
+    "tail_0": [
+     -15,
+     0,
+     0
+    ]
+   },
+   "box": [
+    [
+     -0.5,
+     0.6,
+     0.35
+    ],
+    [
+     0.5,
+     1.6,
+     1.2
+    ]
+   ]
+  },
+  {
+   "id": "nian_sheep",
+   "label": "跑步 背面",
+   "ang": 2.6,
+   "el": 0.3,
+   "pose": {
+    "spine": [
+     4,
+     0,
+     0
+    ],
+    "neck": [
+     8,
+     0,
+     0
+    ],
+    "head": [
+     -8,
+     0,
+     0
+    ],
+    "jaw": [
+     8,
+     0,
+     0
+    ],
+    "frontUpper.L": [
+     -52,
+     0,
+     0
+    ],
+    "frontLower.L": [
+     14,
+     0,
+     0
+    ],
+    "frontUpper.R": [
+     -30,
+     0,
+     0
+    ],
+    "frontLower.R": [
+     34,
+     0,
+     0
+    ],
+    "backUpper.L": [
+     42,
+     0,
+     0
+    ],
+    "backLower.L": [
+     12,
+     0,
+     0
+    ],
+    "backFoot.L": [
+     10,
+     0,
+     0
+    ],
+    "backUpper.R": [
+     22,
+     0,
+     0
+    ],
+    "backLower.R": [
+     24,
+     0,
+     0
+    ],
+    "backFoot.R": [
+     6,
+     0,
+     0
+    ],
+    "tail_0": [
+     20,
+     0,
+     0
+    ],
+    "ear.L_0": [
+     0,
+     14,
+     0
+    ],
+    "ear.R_0": [
+     0,
+     -14,
+     0
+    ]
+   }
+  },
+  {
+   "id": "wool_ball",
+   "label": "羊毛團",
+   "ang": 0.4,
+   "el": 0.25,
+   "info": 1
+  },
+  {
+   "id": "wool_ball",
+   "label": "羊毛團 背面",
+   "ang": 3.5,
+   "el": 0.3
+  },
+  {
+   "id": "fx_wool_burst_1",
+   "label": "羊毛噴飛 1 起",
+   "ang": 0.4,
+   "el": 0.2,
+   "floor": false,
+   "info": 1,
+   "box": [
+    [
+     -1,
+     -0.8,
+     -1
+    ],
+    [
+     1,
+     0.8,
+     1
+    ]
+   ],
+   "pad": 0.8
+  },
+  {
+   "id": "fx_wool_burst_2",
+   "label": "羊毛噴飛 2 盛",
+   "ang": 0.4,
+   "el": 0.2,
+   "floor": false,
+   "info": 1,
+   "box": [
+    [
+     -1,
+     -0.8,
+     -1
+    ],
+    [
+     1,
+     0.8,
+     1
+    ]
+   ],
+   "pad": 0.8
+  },
+  {
+   "id": "fx_wool_burst_3",
+   "label": "羊毛噴飛 3 散",
+   "ang": 0.4,
+   "el": 0.2,
+   "floor": false,
+   "info": 1,
+   "box": [
+    [
+     -1,
+     -0.8,
+     -1
+    ],
+    [
+     1,
+     0.8,
+     1
+    ]
+   ],
+   "pad": 0.8
+  }
+ ]
+}
