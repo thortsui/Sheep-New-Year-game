@@ -25,90 +25,82 @@ def swirl(a,c,n,r,w,col,sd=1,turn=1.5,lift=.6,flat=0):
     P=np.array(P);k=(P-N_(*c))@n;P+=np.outer((np.percentile(k,70)-k)*flat,n) # flat＝往平面拉齊，免得陷進毛球縫裡
     for _ in range(2):P[1:-1]=(P[:-2]+2*P[1:-1]+P[2:])/4
     return tube([tuple(p+n*w*lift) for p in P],lambda t:w*(.55+.6*sin(pi*min(1,.15+t*.8))),5,col,'clay',sm=1)
+# ==================== 年獸羊：羊的長臉與蓬毛，年獸特徵（火焰、小獠牙、渦紋、金蹄）只當點綴 ====================
+def _fr(n):return Vector((0,-1,0)).rotation_difference(Vector(tuple(n))).to_matrix().to_4x4()
 @M('nian_sheep','年獸羊','年獸羊')
 def _():
-    R0=N_(.35,.5,.34);z=.71;hs=.57;br=.12;lr=.062
-    # ---------- 羊毛身體（做法同大角公羊） ----------
-    a=A(WOOL,'knit',N=42,T=3150,sm=3);C=N_(0,.03,z)
-    a.b(ball(1,WOOL,'knit',20,tuple(R0)).at(*C),*[ball(br,shade(WOOL,.018*(i%3-1)),'knit',10).at(*(C+d*R0*N_(.94,.98,.94))) for i,d in enumerate(fib(46))],ball(br,WOOL,'knit').at(0,R0[1]*1.1,z+R0[2]*.2));a.build().under('#e3b48c',.15,1)
-    # ---------- 頭 ----------
-    NP=N_(0,-.7,1.0);hr=.24;b=A(RED,'clay',T=2450,N=46,sm=4);b.head(NP,hr,0,8);b.skull((1.02,.98,.95))
-    b.h(tube([(0,-.35,.02),(0,-.9,-.1),(0,-1.32,-.18)],[.72,.6,.5],18,RED,'clay',sm=2).sc((1.02,1,.86)),ball(1,RED,'clay',18,(.54,.42,.4)).at(0,-1.36,-.14),*both(lambda s:ball(1,RED,'clay',14,(.3,.34,.27)).at(s*.33,-1.26,-.3)),*both(lambda s:ball(1,RED,'clay',14,(.36,.26,.22)).at(s*.46,-.68,.62)));b.sn=N_(0,-1.42,-.16)
-    B0=N_(0,-R0[1]*.62,z+.12);b.b(tube([tuple(B0),tuple((B0+NP)/2+N_(0,-.02,0)),tuple(NP)],[hr*.95,hr*.86,hr*.78],14,RED,'clay'));b.build()
-    b.under(DRED,.2,1).dot((0,-1.6,-.1),(.62,.62,.5),'#d9543a',True)
-    b.mask(lambda V:np.minimum(np.minimum(-.36-V[:,2]-.12*np.abs(V[:,0]),-.55-V[:,1]),.44-np.abs(V[:,0])),'#5c1a20',True) # 上顎內側
+    SK,SKD,LEGC,LEGD,LINE,FANG='#f0d6b4','#d2a680','#efd5b3','#a9744c','#7a4436','#fdf5e4'
+    R0=N_(.36,.47,.35);z=.71;hs=.57;lr=.058
+    a=A(WOOL,'knit',N=40,T=3000,sm=2);C=N_(0,.03,z)
+    a.b(ball(1,WOOL,'knit',20,tuple(R0*.97)).at(*C),*[ball(.128+.02*((i*7)%5)/4,shade(WOOL,.018*(i%3-1)),'knit',10).at(*(C+d*R0*N_(.97,1.0,.97))) for i,d in enumerate(fib(40))],ball(.13,WOOL,'knit').at(0,R0[1]*1.12,z+R0[2]*.2));a.build().under('#ecc9a4',.2,1)
+    # ---------- 頭：長楔形羊臉 ----------
+    NP=N_(0,-.7,1.0);hr=.24;b=A(SK,'clay',T=2000,N=50,sm=3);b.head(NP,hr,0,14);b.skull((.84,.95,.86))
+    b.h(tube([(0,-.3,.0),(0,-.85,-.04),(0,-1.34,-.2),(0,-1.68,-.33)],[.7,.6,.46,.35],18,SK,'clay',sm=2).sc((.95,1,1)),ball(1,SK,'clay',14,(.31,.21,.22)).at(0,-1.75,-.31),*both(lambda q:ball(1,SK,'clay',12,(.19,.21,.16)).at(q*.14,-1.71,-.52)),*both(lambda q:ball(1,SK,'clay',12,(.26,.3,.2)).at(q*.5,-.6,.47)));b.sn=N_(0,-1.72,-.4)
+    B0=N_(0,-.31,z+.12);b.b(tube([tuple(B0),tuple((B0+NP)/2+N_(0,-.02,0)),tuple(NP)],[hr*.95,hr*.84,hr*.74],14,WOOL,'clay'));b.build();b.under(SKD,.25,1)
+    # 臉上的紋：眼周、鼻樑
+    for q in(-1,1):b.dot((q*.6,-.66,.2),(.44,.46,.47),'#d0523a',True)
+    b.dot((0,-1.08,.42),(.13,.56,.24),'#d0523a',True);b.dot((0,-2.0,-.32),(.25,.26,.17),'#dd9a84',True)
+    b.mask(lambda V:np.minimum(np.minimum(-.5-V[:,2],-.6-V[:,1]),np.minimum(.27-np.abs(V[:,0]),V[:,1]+1.78)),'#5c1a20',True)
     H=lambda *p:b.hx(*p)
-    # 大眼：白眼球、金虹膜、羊的橫瞳孔；火焰眉
-    for s in(-1,1):
-        o=N_(s*.5,-.8,.36);n=U((s*.42,-1,.1));er=.42;T_=lambda q,t=0:q._m(Vector((0,-1,0)).rotation_difference(Vector(tuple(n))).to_matrix().to_4x4())
-        H(ball(er*1.22,'#e8963a','clay',16,(1,.55,1)).at(0,.09,0)._m(Vector((0,-1,0)).rotation_difference(Vector(tuple(n))).to_matrix().to_4x4()).at(*o))
-        H(ball(er,'#fbf4e4','fang',18).at(*o),T_(ball(1,'#f2a51e','gloss',16,(.235,.08,.235)).at(-s*.03,-er*.86,-.04)).at(*o),T_(ball(1,'#1b1614','gloss',14,(.17,.05,.1)).at(-s*.03,-er*1.0,-.04)).at(*o),T_(ball(.062,'#fffdf6','gloss',8).at(-.09,-er*1.04,.07)).at(*o))
-        # 上眼皮：往內壓低，看起來兇
-        lid=ball(er*1.12,DRED,'clay',14);lid.F=[f for f in lid.F if np.mean([lid.V[i][2] for i in f])>er*.6];H(lid.rot(20,s*20,0)._m(Vector((0,-1,0)).rotation_difference(Vector(tuple(n))).to_matrix().to_4x4()).at(*o))
-        br_=tube([(s*.15,-1.2,.56),(s*.4,-1.2,.8),(s*.7,-1.02,1.02),(s*.98,-.72,1.36)],[.085,.14,.11,.012],8,GOLD,'fur',sm=4);H(br_.grad('#f0962c',LGOLD))
-        H(tube([(s*.3,-1.12,.78),(s*.44,-1.06,.98),(s*.5,-.92,1.24)],[.07,.08,.01],7,'#f0962c','fur',sm=3))
-    b.nostrils(26,16,.105,'#5c1a20')
-    H(tube([tuple((lambda q:q[0]+q[1]*.012)(b.hit(0,e,b.sn))) for e in(14,0,-14,-28)],.028,6,'#5c1a20','clay',sm=1)) # 人中（羊的裂唇）
-    # 上獠牙與門牙
-    FANG='#fbf1dc'
-    H(*both(lambda s:tube([(s*.42,-1.2,-.36),(s*.47,-1.27,-.64),(s*.44,-1.31,-.95)],[.115,.095,.012],9,FANG,'fang',sm=3)),*both(lambda s:tube([(s*.17,-1.55,-.38),(s*.17,-1.59,-.56)],[.075,.04],8,FANG,'fang',sm=2)))
-    # 下顎：自己一根骨頭
-    jm=np.array(b.M);JW=lambda q:q._m(b.M).skin('jaw')
-    j=fuse(tube([(0,-.3,-.62),(0,-.8,-.7),(0,-1.26,-.66)],[.42,.42,.36],16,RED,'clay',sm=2).sc((1.05,1,1)),ball(1,RED,'clay',14,(.38,.26,.3)).at(0,-1.29,-.62),voxel=.055,smooth=3,mat='clay');j.V[:,2]=np.minimum(j.V[:,2],-.56-.05*np.clip(1-np.abs(j.V[:,0])/.3,0,1));j=simplify(j,min(1,900/(2*len(j.F))));top=j.V[:,2]>-.63
-    j.C=np.where((top&(np.abs(j.V[:,0])<.36)&(j.V[:,1]>-1.44))[:,None],rgb('#5c1a20'),rgb('#d9543a'))
-    b.x(JW(j),JW(tube([(0,-.55,-.6),(0,-.92,-.57),(0,-1.2,-.56)],[.2,.23,.12],12,'#e8808a','gloss',sm=3,flat=.4)),*[JW(tube([(s*.31,-1.27,-.64),(s*.37,-1.42,-.46),(s*.34,-1.5,-.2)],[.085,.07,.012],8,FANG,'fang',sm=3)) for s in(-1,1)],*[JW(ball(1,FANG,'fang',8,(.055,.045,.075)).at(x,-1.44+.25*x*x,-.55)) for x in(-.12,0,.12)])
-    # 下巴火焰鬚
-    b.x(*[JW(flame((x,-1.0+.25*abs(x),-.92),(x*.9,-.15+.35*abs(x),-1),.62-.5*abs(x),.13,k,up=(0,-1,.1),bow=.3,n=7,sm=2)) for x,k in((-.24,1),(.24,1),(0,2))])
-    # 耳朵
-    b.ears('ov',.86,.12,1.3,.34,104,.32,0,-8,inn='#f0a070',col=RED,th=.38)
-    # 頭頂羊毛＋額前金焰
-    H(*fluffs([(d*N_(.55,.52,.36)+N_(0,.2,.98),.36) for d in fib(10,-.2,1)]))
-    H(*[flame((x,-.66,.8),(x*1.6,-.55,1),l,.13,k,up=(0,.9,.5),bow=.22,n=8,sm=3) for x,l,k in((-.2,.5,1),(.2,.5,1),(0,.78,2))])
-    # 大捲角：金色、有環紋
-    for s in(-1,1):
-        pp=np.linspace(-.62,5.75,35);t=np.linspace(0,1,35);Q=[(s*(.56+1.22*x**.8),.42+(1.12-.5*x)*sin(p),.1+(1.12-.5*x)*cos(p)) for x,p in zip(t,pp)];rr=[(.43*(1-x)**.7+.035)*(1+.075*(1 if i%2 else -1)*(x<.93)) for i,x in enumerate(t)]
-        h=tube(Q,rr,10,GOLD,'clay',sm=1);m=len(Q);ti=np.r_[np.repeat(np.arange(m),10),0,m-1];x=(ti/(m-1))[:,None];h.C=(rgb('#d08f2c')*(1-x)+rgb(LGOLD)*x)*np.where(ti%2,1.06,.8)[:,None];h.C=np.clip(h.C,0,1);h.crease=75;H(h)
-    # 臉頰、下巴後方的羊毛
-    H(*fluffs([((s*x,y,zz),q_) for s in(-1,1) for x,y,zz,q_ in((.78,-.02,-.42,.33),(.52,.05,-.8,.36),(.74,.34,-.1,.34),(.8,.45,.3,.3))]))
-    b.x(*[q.skin('neck') for q in fluffs([(B0*(1-t)+NP*t+N_(.19*cos(w),.02,.2*sin(w)),.105) for t in(.35,.72) for w in np.linspace(-2.7,-.44,4)]+[(B0*(1-t)+NP*t+N_(x,.1,.165-.5*abs(x)*abs(x)*6),.115) for t in(.28,.58,.86) for x in(-.13,0,.13)])])
-    # ---------- 火焰鬃毛：頭後、頸、胸三圈，再沿背脊一排 ----------
-    ax=U(NP-B0);g=G();rd=random.Random(8)
-    for r_,(cen,rx,rz,n,l,lean,bone,a0,a1) in enumerate((((NP+N_(0,.25,.02)),.17,.2,13,.38,.62,'neck',-20,200),((NP*.35+B0*.65)+N_(0,.13,.0),.24,.25,13,.38,.85,'chest',-42,222),(B0+N_(0,.06,.02),.29,.28,9,.3,1.05,'chest',28,152))):
-        for i in range(n):
-            an=math.radians(a0+(a1-a0)*(i+(0 if r_<2 else .5))/(n-1 if r_<2 else n));d=N_(cos(an),lean+rd.uniform(-.08,.08),sin(an));p=cen+N_(cos(an)*rx,0,sin(an)*rz);kk=l*rd.uniform(.85,1.12)*(.76+.26*max(0,sin(an)));g.add(flame(p,d,kk,.062,(i+r_)%3,n=6-(r_>0),up=(0,.25,1) if sin(an)>-.2 else (0,-.2,.6)).skin(bone))
-    for i in range(6):
-        y=-.16+.125*i;q=a.bb.ray_cast(Vector((0,y,3)),Vector((0,0,-1)))[0];k=['chest','chest','spine','spine','hips','hips'][i]
-        for x in(-.055,.055) if i<5 else(0,):g.add(flame((x*(1-.1*i),y+(.05 if x>0 else 0),q[2]-.02),(x*4,.75,.8),.27-.022*i,.055,(i+(x>0))%3,up=(0,.1,1)).skin(k))
-    # 身側祥雲渦紋
-    for s in(-1,1):
-        for y,zz,r,sd,k in((-.02,.8,.12,1,'spine'),(.25,.72,.095,-1,'hips'),(.12,.58,.07,1,'spine')):g.add(swirl(a,(s*.3,y,zz),(s,0,.12),r,.022,GOLD if sd>0 else RED,sd*s).skin('chest','spine','hips'))
-    # ---------- 四腿：紅腿、金蹄、腳踝火焰 ----------
-    X=R0[0]*.54;ys=(-R0[1]*.56,R0[1]*.62);LEG=[];hh=.07
-    F,Bk,gr=POSE['stand']
-    for i,s in enumerate((-1,1)):
+    for q in(-1,1):
+        o=N_(q*.55,-.66,.24);n=U((q*.72,-1,.06));er=.35
+        H(ball(er,'#fbf4e4','fang',16)._m(_fr(n)).at(*o),*[x._m(_fr(n)).at(*o) for x in(ball(1,'#f2a51e','gloss',14,(.225,.07,.225)).at(-q*.03,-er*.85,-.02),ball(1,'#1b1614','gloss',12,(.175,.045,.09)).at(-q*.03,-er*1.02,-.02),ball(.05,'#fffdf6','gloss',7).at(-.07,-er*1.1,.07))])
+        lid=ball(er*1.12,'#c04a34','clay',14);lid.F=[f for f in lid.F if np.mean([lid.V[i][2] for i in f])>er*.55];H(lid.rot(12,q*14,0)._m(_fr(n)).at(*o))
+        H(tube([(q*.18,-1.06,.56),(q*.42,-1.06,.72),(q*.7,-.9,.88),(q*.94,-.66,1.16)],[.075,.125,.1,.01],7,GOLD,'fur',sm=3).grad('#e8622c','#ffc94a'))
+        # 斜細縫鼻孔
+        hp=lambda x,zz:(lambda h:np.array(h[0])+N_(0,-.004,0) if h[0] is not None else N_(x,-1.9,zz))(b.bv.ray_cast(b.M@Vector((x,-4,zz)),(b.M.to_3x3()@Vector((0,1,0))).normalized()))
+        L_=lambda P,r:b.x(tube([tuple(hp(*k)) for k in P],[k*hr for k in r],6,LINE,'clay',sm=2).skin('head'))
+        L_([(q*.07,-.36),(q*.13,-.3),(q*.2,-.23)],[.018,.034,.014])
+        # Y 形鼻縫的一臂與嘴線
+        L_([(q*.085,-.4),(q*.045,-.44),(0,-.49)],[.013,.017,.019]);L_([(0,-.58),(q*.09,-.63),(q*.19,-.61),(q*.26,-.54)],[.018,.018,.017,.009])
+    b.x(tube([tuple(hp(0,k)) for k in(-.48,-.53,-.59)],.019*hr,6,LINE,'clay',sm=2).skin('head'))
+    H(*both(lambda q:tube([(q*.29,-1.46,-.48),(q*.315,-1.5,-.66),(q*.3,-1.53,-.84)],[.062,.052,.01],7,FANG,'fang',sm=2)))
+    # 下顎
+    JW=lambda q:q._m(b.M).skin('jaw')
+    j=fuse(tube([(0,-.3,-.48),(0,-.9,-.53),(0,-1.42,-.6)],[.38,.34,.23],14,SK,'clay',sm=2),ball(1,SK,'clay',12,(.2,.18,.18)).at(0,-1.5,-.6),voxel=.05,smooth=3,mat='clay');j.V[:,2]=np.minimum(j.V[:,2],-.5-.06*np.clip((-.9-j.V[:,1])/.5,0,1));k=sum(len(f)-2 for f in j.F);j=simplify(j,min(1,560/k));top=(j.V[:,2]>-.53-.06*np.clip((-.9-j.V[:,1])/.5,0,1))&(np.abs(j.V[:,0])<.22)&(j.V[:,1]>-1.58);j.C=np.where(top[:,None],rgb('#5c1a20'),rgb(SKD))
+    b.x(JW(j),JW(tube([(0,-.6,-.53),(0,-1.05,-.54),(0,-1.4,-.58)],[.14,.16,.09],9,'#e8808a','gloss',sm=2,flat=.35)),*[JW(ball(1,FANG,'fang',7,(.045,.04,.055)).at(x,-1.58,-.57)) for x in(-.08,.0,.08)])
+    # 葉片耳：水平外伸，在捲角前面
+    b.ears('ov',.74,.2,1.3,.29,97,-.2,0,-10,inn='#d9573c',col=SK,th=.36)
+    # 羊毛：頭頂一大團、額前瀏海、臉頰一圈
+    H(*fluffs([(d*N_(.58,.56,.34)+N_(0,.12,.92),.37) for d in fib(10,-.2,1)]+[((x,-.5,.86-.5*x*x),.25) for x in(-.3,0,.3)]+[((q*x,y,zz),r) for q in(-1,1) for x,y,zz,r in((.74,.12,-.28,.33),(.6,-.02,-.64,.33),(.3,.02,-.86,.33),(.72,.36,.12,.33))]))
+    # 大捲角：在耳朵後面，往外旋開
+    for q in(-1,1):
+        m=32;t=np.linspace(0,1,m);pp=np.linspace(-.75,6.0,m);Q=[(q*(.46+1.5*x**.95),.68+(1.02-.48*x)*sin(p),.3+(1.02-.48*x)*cos(p)) for x,p in zip(t,pp)];rr=[(.42*(1-x)**.62+.03)*(1+.085*(1 if i%2 else -1)*(x<.95)) for i,x in enumerate(t)]
+        h=tube(Q,rr,10,GOLD,'clay',sm=1);ti=np.r_[np.repeat(np.arange(m),10),0,m-1];x=(ti/(m-1))[:,None];h.C=np.clip((rgb('#dc9a34')*(1-x)+rgb(LGOLD)*x)*np.where(ti%2,1.06,.76)[:,None],0,1);h.crease=75;H(h)
+    # 頸部羊毛（跟著脖子動，低頭時蓋住接縫）
+    ln=lambda t:B0*(1-t)+NP*t
+    b.x(*[q.skin('neck') for q in fluffs([(ln(t)+N_(.2*cos(w),.03,.2*sin(w)),.12) for t in(.3,.7) for w in np.linspace(-2.75,-.39,4)]+[(ln(t)+N_(x,.1,.16-2.5*x*x),.125) for t in(.2,.52,.84) for x in(-.13,0,.13)])])
+    g=G();top=lambda x,y:np.array(a.bb.ray_cast(Vector((x,y,3)),Vector((0,0,-1)))[0])
+    # 頸後短火焰：全部綁 chest，低頭時整排留在背上，不會裂開
+    n,sp=7,.21
+    for i in range(n):x=sp*(2*i/(n-1)-1);p=top(x,-.2+.05*(x/sp)**2);g.add(flame(p-N_(0,0,.03),(x*2.2,.45,1),.17*(1-.3*(x/sp)**2),.05,i%3,up=(0,.6,.5),bow=.22,n=6).skin('chest'))
+    for q in(-1,1):
+        for y,zz,r,sd,k in((-.02,.8,.12,1,'spine'),(.25,.72,.095,-1,'hips'),(.1,.57,.07,1,'spine')):g.add(swirl(a,(q*.3,y,zz),(q,0,.12),r,.022,GOLD if sd>0 else RED,sd*q,flat=.6).skin('chest','spine','hips'))
+    # ---------- 四腿 ----------
+    X=.189;ys=(-.28,.31);LEG=[];hh=.075;F,Bk,gr=POSE['stand']
+    for i,q in enumerate((-1,1)):
         for f in(1,0):
-            S=N_(s*X,ys[0] if f else ys[1],hs);P,d=fpath(S,hs,*F[i],1) if f else bpath(S,hs,*Bk[i],1);LEG.append((f,s,[x.copy() for x in P]));low=('frontLower' if f else 'backFoot')+KS(s);e=P[-1]
-            g.add(hf(e,d,lr*1.08,hh,GOLD,1).mat('gloss').skin(low));P[-1]=e+N_(0,0,hh*.7);P=[N_(s*X*.96,S[1],z-.02)]+P
-            bn=[x+KS(s) for x in(('frontUpper','frontLower') if f else('backUpper','backLower','backFoot'))];L=tube([tuple(x) for x in P],[lr*1.35,lr*1.4]+[lr*1.06]*(len(P)-3)+[lr],12,RED,'clay',sm=4);L.paint(lambda x,y,q:mix(DRED,RED,max(0,min(1,q/.35))));g.add(L.skin(*bn))
+            S=N_(q*X,ys[0] if f else ys[1],hs);P,d=fpath(S,hs,*F[i],1) if f else bpath(S,hs,*Bk[i],1);LEG.append((f,q,[x.copy() for x in P]));low=('frontLower' if f else 'backFoot')+KS(q);e=P[-1]
+            g.add(hf(e,d,lr*1.1,hh,GOLD,1).mat('gloss').skin(low));P[-1]=e+N_(0,0,hh*.7);P=[N_(q*X*.8,S[1]+(.07 if f else -.03),z-.06)]+P
+            bn=[x+KS(q) for x in(('frontUpper','frontLower') if f else('backUpper','backLower','backFoot'))];L=tube([tuple(x) for x in P],[lr*1.0,lr*1.3]+[lr*1.02]*(len(P)-3)+[lr*.95],10,LEGC,'clay',sm=4);L.paint(lambda x,y,k:mix(LEGD,LEGC,max(0,min(1,(k-.04)/.24))));g.add(L.skin(*bn))
             c=e+N_(0,0,hh*1.25)
-            for t,l,k in((90,.17,1),(35,.13,0),(145,.13,2)):an=math.radians(t);dd=N_(cos(an),sin(an),.5);g.add(flame(c+N_(cos(an),sin(an),0)*lr*.75,dd,l,.034,k,bow=.3,n=6,sm=2).skin(low))
-            g.add(tube([(e[0],e[1]-lr*1.22,.002),(e[0],e[1]-lr*1.12,hh*.95)],[.011,.006],5,'#6a3a18','gloss',sm=1).skin(low)) # 分蹄線
-            g.add(torus(lr*1.12,.016,GOLD,'clay',16,6).at(e[0],e[1],hh*1.25).skin(low))
+            g.add(flame(c+N_(0,lr*.75,0),(0,1,.5),.11,.034,1,bow=.3,n=6).skin(low))
+            g.add(tube([(e[0],e[1]-lr*1.24,.002),(e[0],e[1]-lr*1.14,hh*.95)],[.011,.006],5,'#6a3a18','gloss',sm=1).skin(low),torus(lr*1.12,.015,RED,'clay',14,5).at(e[0],e[1],hh*1.2).skin(low))
+            # 腿根的蓬毛
+            g.add(*[k.skin(bn[0]) for k in fluffs([((q*X,S[1]+(0 if f else .02),.44),.115)]+([((q*X*.97,S[1]-.02,.54),.105)] if f else []))])
     # ---------- 火焰尾 ----------
-    tb=N_(0,R0[1]*1.12,z+.09);TP=[tb,tb+N_(0,.1,.1),tb+N_(0,.13,.26),tb+N_(0,.06,.44)]
+    tb=N_(0,.56,z+.09);TP=[tb,tb+N_(0,.1,.1),tb+N_(0,.13,.26),tb+N_(0,.06,.44)]
     for i in range(5):
-        t=TAU*i/5;o=N_(cos(t)*.055,sin(t)*.045,0);sp=1+.0*i;P=[tuple(TP[0]+o*.5),tuple(TP[1]+o*1.0),tuple(TP[2]+o*1.35),tuple(TP[3]+o*(1.9 if i%2 else 1.2)+N_(0,0,-.1*(i%3)))];q=tube(P,[.045,.062,.05,.004],7,FL[i%3][0],'fur',sm=3);q.crease=120;m=(len(q.V)-2)//7;t_=np.r_[np.repeat(np.linspace(0,1,m),7),0,1][:,None];q.C=rgb(FL[i%3][0])*(1-t_)+rgb(FL[i%3][1])*t_;g.add(q.skin('tail*'))
-    # ---------- 骨架（名稱同模型庫 quadruped，多一根 jaw） ----------
-    a.C=N_(0,-R0[1]*.45,z);a.H=N_(0,R0[1]*.62,z);a.B=B0;a.mid=(a.C+a.H)/2;a.R3=(R0[0]*.95,R0[0],R0[0]*.95);a.nr=hr*.9;a.lr=lr;a.LG=LEG;a.M=b.M;a.sn=b.sn;a.J=[];a.trunk()
-    a.jc('tail',TP,'hips','tail',.05);a.j('jaw',b.W((0,-.28,-.5)),b.W((0,-1.34,-.66)),'head',None,.05);a.J+=b.J
+        t=TAU*i/5;o=N_(cos(t)*.055,sin(t)*.045,0);P=[tuple(TP[0]+o*.5),tuple(TP[1]+o),tuple(TP[2]+o*1.35),tuple(TP[3]+o*(1.9 if i%2 else 1.2)+N_(0,0,-.1*(i%3)))];x=tube(P,[.045,.062,.05,.004],7,FL[i%3][0],'fur',sm=3);x.crease=120;m=(len(x.V)-2)//7;t_=np.r_[np.repeat(np.linspace(0,1,m),7),0,1][:,None];x.C=rgb(FL[i%3][0])*(1-t_)+rgb(FL[i%3][1])*t_;g.add(x.skin('tail*'))
+    # ---------- 骨架 ----------
+    a.C=N_(0,-.225,z);a.H=N_(0,.31,z);a.B=B0;a.mid=(a.C+a.H)/2;a.R3=(.3325,.35,.3325);a.nr=hr*.9;a.lr=lr;a.LG=LEG;a.M=b.M;a.sn=b.sn;a.J=[];a.trunk()
+    a.jc('tail',TP,'hips','tail',.05);a.j('jaw',b.W((0,-.28,-.5)),b.W((0,-1.6,-.66)),'head',None,.05);a.J+=b.J
     R=Rig('quadruped');[R.bone(n,h,t,p,r,ph) for n,h,t,p,ph,r in a.J]
-    a.P.skin('hips','spine','chest').noise(.04);b.P.skin('chest','neck','head').noise(.05)
-    T_=G(a.P,b.P,*b.e,g)
-    if os.environ.get('SHEEP_COUNT'):
-        import collections;c=collections.Counter()
-        for q in T_.parts():c[(q.m,str(getattr(q,'bind','')))]+=sum(len(f)-2 for f in q.F)
-        for k,v in c.most_common(14):print(v,k)
-    return T_,dict(rig=R,wob=.6,ao=.85,origin=(0,0,0))
+    a.P.skin('hips','spine','chest').noise(.03);b.P.skin('chest','neck','head').noise(.04)
+    # 脖子切出來改用羊毛材質：變澎時身體放大會撐開脖子，才會跟著羊毛一起發亮
+    import copy;nk=copy.deepcopy(b.P);nk.m='knit';nk.C=np.tile(rgb(WOOL),(len(nk.V),1));far=(np.linalg.norm(b.P.V-NP,axis=1)>hr*1.05)&(b.P.V[:,1]>-.72);isn=[all(far[i] for i in f) for f in b.P.F]
+    nk.F=[f for f,k in zip(b.P.F,isn) if k];b.P.F=[f for f,k in zip(b.P.F,isn) if not k]
+    return G(a.P,b.P,nk,*b.e,g),dict(rig=R,wob=.6,ao=.55,origin=(0,0,0))
 # ==================== 羊毛 ====================
 def puffy(r,seed=0,n=9,col=WOOL,core=.72,vox=.13,T=700,sc=(1,1,1),lump=.42,far=(.6,.76)):
     """蓬鬆羊毛團：幾顆大小不一的毛球融成一塊"""

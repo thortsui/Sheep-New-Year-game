@@ -15,7 +15,7 @@ const body={cloth:'body',leather:'body',fur:'body',gold:'body',gloss:'body',skin
 const fxm={xk:null,'*':'fx'};
 const jobs=[
  ...['hero_class_rocket_1','people_villager_firework','hero_class_lion_2','newyear_tw_beehiveman'].map(id=>({src:G('character',id),out:'lite/'+id,tris:8500,skin:1,face:1,mats:id=='people_villager_firework'?{...body,gold:null}:body,dropBones:/^prop/})),
- {src:G('sheep','nian_sheep'),out:'lite/nian_sheep',tris:11000,skin:1,mats:{knit:'wool','*':'horn'}},
+ {src:G('sheep','nian_sheep'),out:'lite/nian_sheep',tris:10400,skin:1,mats:{knit:'wool','*':'horn'}},
  {src:G('wool','wool_ball'),out:'lite/wool_ball',tris:1100,mats:{knit:'wool','*':'wool'}},
  ...[1,2,3].map(i=>({src:G('wool','fx_wool_burst_'+i),out:'lite/fx_wool_burst_'+i,tris:2600,mats:{xk:null,'*':'wool'}})),
  {src:G('firecracker','fa_firecracker_giant'),out:'lite/cracker',tris:900,mats:{glow:'fx','*':'prop'}},

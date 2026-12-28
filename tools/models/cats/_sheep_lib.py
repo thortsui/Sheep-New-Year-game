@@ -36,9 +36,6 @@ class A:
     def L(s,V):Mi=np.array(s.M.inverted());return V@Mi[:3,:3].T+Mi[:3,3]
     def W(s,p):return np.array(s.M@Vector(tuple(p)))
     def skull(s,sc=(1,1,1),col=None):return s.h(ball(1,col or s.c,s.m,24,sc))
-    def snout(s,l,w,z=-.25,t=.75,hz=.85,col=None,y0=-.45):
-        """l＝鼻尖離頭心的距離，w＝根部半徑，t＝尖端比例"""
-        c=col or s.c;r=w*t;e=-(l-r);s.h(tube([(0,y0,0),(0,(y0+e)/2,0),(0,e,0)],[w,(w+r)/2,r],16,c,s.m,sm=2).sc((1,1,hz)).at(0,0,z),ball(r,c,s.m,16,(1,1,hz)).at(0,e,z));s.sn=np.array([0,e,z]);return s
     def _fz(s,parts,N,T,uni):
         g=G(*parts);lo,hi=g.box_();v=float((hi-lo).max())/N;p=fuse(g,voxel=v,smooth=s.sm,mat=s.m);n=sum(len(f)-2 for f in p.F)
         if n>T*1.1 and uni:p=fuse(g,voxel=v*sqrt(n/T),smooth=max(2,s.sm-2),mat=s.m)  # 有花紋的：網格要均勻，不用減面
@@ -56,16 +53,11 @@ class A:
         s.vn=vn/(np.linalg.norm(vn,axis=1,keepdims=True)+1e-12)
         if s.C is not None and s.LG:s.trunk()
         return s
-    def stick(s,p,off=0):
-        """把點貼到身體表面"""
-        q=s.bb.find_nearest(Vector(tuple(p)));return np.array(q[0])+U(np.array(p)-np.array(q[0]))*off if q[0] is not None else np.array(p)
     def under(s,col,lo=.1,hi=.75,fn=None):
         """朝下的面漸層成肚色"""
         w=np.clip((-s.vn[:,2]-lo)/(hi-lo),0,1)
         if fn is not None:w=w*fn(s.P.V)
         s.P.C=s.P.C*(1-w[:,None])+rgb(col)*w[:,None];return s
-    def back(s,col,lo=.3,hi=1,k=.8):
-        w=np.clip((s.vn[:,2]-lo)/(hi-lo),0,1)[:,None]*k;s.P.C=s.P.C*(1-w)+rgb(col)*w;return s
     def mask(s,fn,col,head=False):
         """fn(V)>0 的地方塗 col，沿等值線切開三角形，邊界清楚。head=True 時 V 是頭部座標"""
         p=s.P;V=p.V;f=np.asarray(fn(s.L(V) if head else V),float);f=np.where(np.abs(f)<1e-9,1e-9,f);c=rgb(col);NV=list(V);NC=list(p.C);F=[];vm={};em={}
@@ -87,55 +79,6 @@ class A:
         p.V=np.array(NV);p.C=np.array(NC);p.F=F;return s
     def dot(s,c,r,col,head=False):
         c=np.asarray(c,float);r=np.asarray(r,float)*np.ones(3);return s.mask(lambda V:1-(((V-c)/r)**2).sum(1),col,head)
-    def picks(s,n,gap,seed=1,ok=None):
-        """依面積在整個表面取點（大三角形中間也取得到）"""
-        R=np.random.default_rng(seed);V=s.P.V;F=np.array([f[:3] for f in s.P.F]);ar=np.linalg.norm(np.cross(V[F[:,1]]-V[F[:,0]],V[F[:,2]]-V[F[:,0]]),axis=1);f=F[R.choice(len(F),n*25,p=ar/ar.sum())];w=R.dirichlet((1,1,1),len(f));Q=(V[f]*w[:,:,None]).sum(1);o=[]
-        for q in Q:
-            if (ok is None or ok(q)) and (not o or ((np.array(o)-q)**2).sum(1).min()>gap*gap):o.append(q)
-            if len(o)>=n:break
-        return np.array(o)
-    def pick(s,n,gap,seed=1,ok=None):
-        """在表面平均挑點"""
-        R=random.Random(seed);V=s.P.V;I=[i for i in range(len(V)) if ok is None or ok(V[i])];R.shuffle(I);o=[]
-        for i in I:
-            if all(((V[i]-q)**2).sum()>gap*gap for q in o):o.append(V[i])
-            if len(o)>=n:break
-        return np.array(o)
-    def spots(s,Q,r,col,ring=None,seed=0):
-        R=random.Random(seed);rr=np.array([r*R.uniform(.75,1.2) for _ in Q])
-        def f(V):
-            d=np.linalg.norm(V[:,None]-Q[None],axis=2)/rr;e=1-d.min(1);return np.minimum(e,d.min(1)-ring) if ring else e
-        return s.mask(f,col)
-    def sock(s,col,r,which=None):
-        for i,q in enumerate(s.paws):
-            if which is None or i in which:s.dot(q,r,col)
-        return s
-    def hit(s,az,el,c=(0,0,0)):
-        """從頭內某點往外射，回傳表面點與法線（頭部座標）"""
-        R=s.M.to_3x3();o=s.M@Vector(tuple(c));d=(R@Vector(D_(az,el))).normalized();x=s.bv.ray_cast(o,d);r=s.M.to_scale()[0]
-        if x[0] is None:return np.array(c)+D_(az,el)*.5,D_(az,el)
-        n=x[1] if x[1].dot(d)>0 else -x[1];return np.array(s.M.inverted()@x[0]),U(np.array(R.transposed()@n)/r)
-    def eyes(s,az=32,el=18,r=.17,iris=None,slit=None,sink=.42,ring=None,lid=None,c=(0,0,0)):
-        for k in(-1,1):
-            p,n=s.hit(k*az,el,c);o=p-n*r*sink
-            if ring:s.hx(ball(1,ring,s.m,14).sc((r*1.45,r*1.45,r*.6)).aim(n).at(*(p-n*r*.3)))
-            s.hx(ball(r,iris or '#1b1614','gloss',14).at(*o))
-            if iris:s.hx(ball(1,'#15110f','gloss',12).sc((r*(slit or .7),r*.4,r*.72)).rot(0,0,0).at(0,-r*.72,0)._m(Vector((0,-1,0)).rotation_difference(Vector(U(n+np.array([0,-.5,0])))).to_matrix().to_4x4()).at(*o))
-            s.hx(ball(r*.3,'#fbf8f2','gloss',8).at(*(o+U(U(n+np.array([0,-.5,0]))+np.array([-.35,-.1,.5]))*r*(1.02 if iris else .88))))
-            if lid:s.hx(tube([tuple(o+U(n*.75+np.array([t*.8,0,.75-.3*t*t]))*r*1.08) for t in(-1,-.5,0,.5,1)],r*.24,6,lid,s.m,sm=1))
-        return s
-    def nose(s,r=.17,el=28,col='#2b2220',sc=(1.3,.75,.9),up=0):
-        r*=.86;p,n=s.hit(0,el+8,s.sn);s.hx(ball(r,col,'gloss',14,sc).at(*(p-n*r*.25+np.array([0,0,up]))));s.np=p;return s
-    def mouth(s,w=55,el=-18,smile=14,r=.035,col='#4a3029',phil=True,c=None):
-        c=s.sn if c is None else c;el-=14;P=[]
-        for i in range(9):t=i/4-1;p,n=s.hit(t*w,el+smile*(abs(t)**1.6)-(6*(1-abs(abs(t)-.5)*2) if phil else 0),c);P.append(tuple(p+n*r*.2))
-        s.hx(tube(P,r,6,col,'clay',sm=1))
-        if phil:
-            a=[];[a.append(tuple((lambda q:q[0]+q[1]*r*.2)(s.hit(0,e,c)))) for e in(el,el+12,el+24)];s.hx(tube(a,r*.9,6,col,'clay',sm=1))
-        return s
-    def nostrils(s,az=22,el=20,r=.07,col='#5a3a34'):
-        for k in(-1,1):p,n=s.hit(k*az,el,s.sn);s.hx(ball(1,col,'clay',10).sc((r,r*1.3,r*.45)).aim(n).at(*p))
-        return s
     def ears(s,kind,x,z,l,w,roll=20,y=.05,pitch=0,yaw=0,col=None,inn=PK,th=.42,fuse_=False,k=.66):
         c=col or s.c
         for q in(-1,1):
@@ -146,15 +89,6 @@ class A:
             bn='ear.L' if q>0 else 'ear.R';T=G(Part([(0,0,l*t) for t in((0,.45,.92) if l>1.3 else (0,.92))],[])).rot(pitch,q*roll,q*yaw).at(q*x,y,z);s.jc(bn,[s.W(v) for v in T.parts()[0].V],'head','ear',l*w*0+w*.3*s.M.to_scale()[0])
             s.hx((e if fuse_ else e.rot(pitch,q*roll,q*yaw).at(q*x,y,z)).skin(bn+'*'))
         return s
-    def whisk(s,n=3,l=.8,col='#efe9dd',el=0,r=.016):
-        for k in(-1,1):
-            for i in range(n):p,q=s.hit(k*48,el-14+14*i,s.sn);d=U((k*1,-.12,(i-(n-1)/2)*.22));s.hx(tube([tuple(p),tuple(p+d*l*.5),tuple(p+d*l+np.array([0,0,-.08]))],[r*1.4,r,r*.6],5,col,'gloss',sm=1))
-        return s
-    def done(s,size,axis=2,nz=.05,**o):
-        
-        for k,q in enumerate([s.P]+[q for e in s.e for q in e.parts()]):
-            if not np.isfinite(q.V).all() or not np.isfinite(q.C).all():print('NaN 零件',k,len(q.V),q.m)
-        s.P.noise(nz);g=G(s.P,*s.e).on().center();g.fit(size,axis).on();return (g,dict(wob=.6,**o))
 def fib(n,lo=-1,hi=1):
     for i in range(n):z=hi-(hi-lo)*(i+.5)/n;q=sqrt(max(0,1-z*z));yield np.array([q*cos(i*2.39996),q*sin(i*2.39996),z])
 def _d(t):t=math.radians(t);return np.array([0,-sin(t),-cos(t)])
@@ -188,11 +122,6 @@ def fnm(p):
     _,w=np.unique(np.round(V*1e5).astype(np.int64),axis=0,return_inverse=True);w=w.reshape(-1);M=np.zeros((w.max()+1,3));np.add.at(M,w,N);N=M[w]
     return N/(np.linalg.norm(N,axis=1,keepdims=True)+1e-12)
 def pt(az,el=0,r=1,c=(0,0,0)):a,e=math.radians(az),math.radians(el);return V3(*c)+r*V3(cos(e)*cos(a),cos(e)*sin(a),sin(e))
-def tone(p,k,lo=.15,hi=.9,mat=None,amt=.03):
-    for q in p.parts():
-        N=fnm(q);t=.5+.5*(N@LIGHT);q.C=np.array([ramp(k,lo+(hi-lo)*x) for x in t])
-        if mat:q.m=mat
-    return p.noise(amt) if amt else p
 def hull(p,d=.02,c=INK,seed=0,var=.5):
     """墨線外框（反面外殼）"""
     g=G()
@@ -210,8 +139,4 @@ def stroke(P,w,k=None,th=.4,n=14,c=INK,mat='xk',N=(0,0,1),a=.35,b=.35,m=.04):
         for x,y in R_:V.append(p+s*x*h+z*y*h*th);C.append(ramp(k,.1+.85*u) if k else rgb(c))
         if i:j=i*6;F+=[(j-6+e,j-6+(e+1)%6,j+(e+1)%6,j+e) for e in range(6)]
     F+=[(5,4,3,2,1,0),tuple(n*6+e for e in range(6))];p=Part(V,F,'#fff',mat);p.C=np.array(C);p.crease=60;return p
-def arcp(R,a0,a1,z=0,z1=None,R1=None,c=(0,0),sq=1,tilt=0):
-    R1=R if R1 is None else R1;z1=z if z1 is None else z1
-    def f(u):a=math.radians(a0+(a1-a0)*u);r=R+(R1-R)*u;return V3(c[0]+r*cos(a),c[1]+r*sin(a)*sq,z+(z1-z)*u)
-    return f
 LIGHT=nrm((-.3,-.45,.85))

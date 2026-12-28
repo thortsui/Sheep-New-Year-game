@@ -21,13 +21,17 @@ const act = {
   name(v) { const n = saveName(v); if (!n) { ui.err('請輸入 1～8 個字的名字'); $('name').focus(); return null; } $('name').value = n; return n; },
   host(v) { const n = this.name(v); if (n) this.enter(n, x => x.host(), '正在開房間'); },
   join(v, c) { const n = this.name(v); if (!n) return; if (!okCode(c)) { ui.err('房號是 6 位數字'); return; } this.enter(n, x => x.join(c), '正在加入房間 ' + c); },
-  async enter(name, go, text) {
-    const my = ++seq; ui.err(''); ui.busy(text, null, true); if (s) s.leave(); const x = make(name);
-    try { await go(x); if (my !== seq) { x.leave(); return; } s = x; mig = null; ui.busy(null); try { history.replaceState(null, '', linkFor(x.code).replace(location.origin, '') + (q.has('debug') ? '&debug' : '')); } catch { } phase(room().phase); refresh(); }
+  async enter(name, go, text, offline = false) {
+    const my = ++seq; ui.err(''); ui.busy(text, null, true); if (s) s.leave(); const x = make(name, offline);
+    try { await go(x); if (my !== seq) { x.leave(); return; } s = x; mig = null; ui.busy(null); if (!offline) try { history.replaceState(null, '', linkFor(x.code).replace(location.origin, '') + (q.has('debug') ? '&debug' : '')); } catch { } phase(room().phase); refresh(); }
     catch (e) { if (my !== seq) return; ui.busy(null); ui.err(e.message || '連線失敗，請再試一次'); if (e.code === undefined) console.error(e); }
   },
+  /** 電腦模式：先選設定，按開始才建立離線房 */
+  soloMenu(v) { if (this.name(v)) soloScreen(); }, home() { home(); }, offline: () => !!s?.offline,
+  solo(o) { const n = this.name($('name').value); if (n) this.enter(n, x => x.solo(o), '準備中', true); else home(); },
+  bots(d) { const r = room(); if (s?.isHost && r) s.setBots(Math.max(0, r.players.filter(p => p.bot).length + d)); },
   cancel() { seq++; ui.busy(null); }, clearLink() { history.replaceState(null, '', location.pathname); },
-  volunteer() { s?.setVolunteer(!meP()?.volunteer); }, start() { s?.start(); }, restart() { s?.restart(); }, toLobby() { s?.toLobby(); }, kick(id) { s?.kick(id); }, pick(o) { if (s?.isHost) s.setPick(o); },
+  volunteer() { s?.setVolunteer(!meP()?.volunteer); }, start() { s?.start(); }, restart() { s?.restart(); }, toLobby() { if (s?.offline) { s.leave(); soloScreen(); } else s?.toLobby(); }, kick(id) { s?.kick(id); }, pick(o) { if (s?.isHost) s.setPick(o); },
   toggle(id) { const p = room().pick, l = p.ids.includes(id) ? p.ids.filter(i => i !== id) : [...p.ids, id]; if (l.length > 3) return ui.toast('最多指定 3 隻年獸'); s.setPick({ mode: 'manual', ids: l }); },
   leave() { s?.leave(); },
 };
@@ -41,14 +45,16 @@ const mine_ = () => frame?.actors.find(a => a.id === s?.me), canAim = a => !!s &
 /** 拖曳方向以鏡頭為準換成世界方向；沒拖就是面向 */
 const aimYaw = A => A.drag ? view.camYaw - Math.atan2(A.dx, -A.dy) : (Math.hypot(input.x, input.y) > .05 ? face : mine_()?.yaw ?? face);
 
-function make(name) {
-  const o = { name }; if (T?.transport) o.transport = T.transport; else if (q.has('bots')) { o.transport = offlineTransport(); o.bots = Math.min(11, +q.get('bots') || 3); }
+function make(name, offline) {
+  const o = { name }; if (offline) o.offline = true; else if (T?.transport) o.transport = T.transport; else if (q.has('bots')) { o.transport = offlineTransport(); o.bots = Math.min(11, +q.get('bots') || 3); }
   const x = createSession(o), mine = f => (...a) => { if (s === x) f(...a); };
   x.on('change', mine(refresh)); x.on('phase', mine(phase)); x.on('event', mine(event)); x.on('migrate', mine(m => { mig = m.state === 'waiting' || m.state === 'chosen' ? m : null; ui.migrate(m, nameOf, x.me); input.enable(playing()); if (m.state === 'resumed' && m.newHostId) ui.toast(m.newHostId === x.me ? '你是新的房主' : '新房主：' + nameOf(m.newHostId)); }));
   x.on('error', mine(e => ui.toast(e.msg || e.message || '發生錯誤'))); x.on('end', mine(e => { s = null; mig = null; ui.migrate(null); ui.ask(false); home(); if (e.why !== 'left') ui.err(e.msg); })); return x;
 }
 const playing = () => !!s && !mig && ['countdown', 'play'].includes(room()?.phase) && ['human', 'nian'].includes(meP()?.role) && !(frame?.actors.find(a => a.id === s.me)?.act === 'dead');
 function home() { mode = 'home'; snd.music(false); view.fx.clear(); view.snap = true; view.shift(1, .7); hud.show(false); input.enable(false); document.body.dataset.at = 'home'; ui.screen('home'); ui.home(loadName(), codeFromUrl()); try { if (!codeFromUrl()) history.replaceState(null, '', location.pathname + (q.has('debug') || q.has('bots') ? location.search : '')); } catch { } }
+/** 電腦模式的設定畫面，背景和首頁一樣 */
+function soloScreen() { home(); mode = 'solo'; document.body.dataset.at = 'solo'; ui.screen('solo'); ui.solo(); }
 function phase(p) {
   if (p === 'lobby') { mode = 'lobby'; snd.music(false); view.fx.clear(); view.snap = true; view.shift(0, 0); hud.show(false); document.body.dataset.at = 'lobby'; ui.screen('lobby'); }
   else if (p === 'countdown' || p === 'play') {

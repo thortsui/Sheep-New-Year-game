@@ -1,6 +1,7 @@
 // 規則測試：node tests/sim.mjs（約 2 秒，不用網路）
 import assert from 'node:assert/strict';
-import { Sim, DT, warnsOf, seenBy, pack, unpack, packInput, unpackInput, botThink, cdMax, pose } from '../js/sim.js';
+import { Sim, DT, warnsOf, seenBy, pack, unpack, packInput, unpackInput, cdMax, pose } from '../js/sim.js';
+import { botThink } from '../js/bot.js';
 import { ARENA, HUMAN, NIAN, suggestNian, nianHp, coolScale } from '../js/config.js';
 import { cleanName } from '../js/session.js';
 let n = 0, bad = 0; const test = (t, f) => { try { f(); n++; console.log('  通過', t); } catch (e) { bad++; console.log('✗ 失敗', t, '\n', e.message, e.stack.split('\n')[2]); } };

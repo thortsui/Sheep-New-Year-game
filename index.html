@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#4a1410">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="format-detection" content="telephone=no">
 <title>羊年年獸大戰</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23b3241a'/%3E%3Ctext x='32' y='46' font-size='40' font-weight='900' text-anchor='middle' fill='%23ffd27a'%3E羊%3C/text%3E%3C/svg%3E">
+<link rel="icon" type="image/png" sizes="64x64" href="icons/icon-64.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head>
@@ -27,7 +27,8 @@
   <form id="hform" class="card" autocomplete="off">
     <label for="name">你的名字</label>
     <input id="name" maxlength="16" placeholder="1～8 個字" enterkeyhint="done" spellcheck="false">
-    <div id="hnew"><button type="button" id="bhost" class="big">開房間</button>
+    <div id="hnew"><div class="row two"><button type="button" id="bhost" class="big">開房間</button><button type="button" id="bsolo" class="big pc">電腦模式</button></div>
+      <p class="hint">開房間和朋友連線；電腦模式一個人玩。</p>
       <div class="or"><span>或輸入房號加入</span></div>
       <div class="row"><input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="6 位數房號" aria-label="房號"><button type="button" id="bjoin">加入</button></div></div>
     <div id="hlink" hidden><p>要加入的房間 <b id="lcode"></b></p><button type="submit" class="big">加入房間</button><button type="button" id="bother" class="text">改成自己開房間</button></div>
@@ -35,9 +36,18 @@
   </form>
 </main>
 
+<main id="solo" class="screen" hidden>
+  <section class="card"><h2>電腦模式</h2><p class="hint">不用連線，馬上開打。你想當誰？</p>
+    <div id="sroles"><button type="button" data-r="nian"><b>我當年獸</b><span>撐過 60 秒</span></button><button type="button" data-r="human"><b>我當一般人</b><span>一起炸年獸</span></button><button type="button" data-r="random"><b>隨機</b><span>看運氣</span></button></div>
+    <div class="opts"><h3>NPC 玩家</h3><div class="step"><button type="button" id="sminus" aria-label="減少 NPC">−</button><b id="snum"></b><button type="button" id="splus" aria-label="增加 NPC">＋</button></div>
+      <h3>年獸數量</h3><div id="scounts" class="seg"><button type="button" data-n="0">自動</button><button type="button" data-n="1" aria-label="1 隻">1</button><button type="button" data-n="2" aria-label="2 隻">2</button><button type="button" data-n="3" aria-label="3 隻">3</button></div></div>
+    <p id="stip"></p>
+    <div class="row"><button type="button" id="sback" class="ghost">返回</button><button type="button" id="sstart" class="big">開始遊戲</button></div></section>
+</main>
+
 <main id="lobby" class="screen" hidden>
   <section class="card qr"><canvas id="qr" width="10" height="10"></canvas><div class="codebox"><span>房號</span><b id="rcode"></b><button type="button" id="bcopy" class="text">複製連結</button></div></section>
-  <section class="card who"><div class="head"><h2>玩家 <b id="pn"></b></h2><button type="button" id="bvol"></button></div><ul id="plist"></ul>
+  <section class="card who"><div class="head"><h2>玩家 <b id="pn"></b></h2><div id="npc"><h3>NPC</h3><div class="step"><button type="button" id="nminus" aria-label="減少 NPC 玩家">−</button><b id="nnum"></b><button type="button" id="nplus" aria-label="增加 NPC 玩家">＋</button></div></div><button type="button" id="bvol"></button></div><ul id="plist"></ul>
     <div id="pickbox"><h3>誰當年獸</h3><div id="modes" class="seg"><button type="button" data-m="volunteer">自願</button><button type="button" data-m="random">隨機</button><button type="button" data-m="manual">指定</button></div><h3>數量</h3><div id="counts" class="seg"><button type="button" data-n="0">自動</button><button type="button" data-n="1" aria-label="1 隻">1</button><button type="button" data-n="2" aria-label="2 隻">2</button><button type="button" data-n="3" aria-label="3 隻">3</button></div></div>
     <p id="ptip"></p></section>
   <footer><button type="button" id="bexit" class="ghost">離開</button><button type="button" id="bstart" class="big">開始遊戲</button></footer>
@@ -47,7 +57,7 @@
 
 <div id="migrate" class="veil" hidden><div class="card"><h2 id="mhead">房主離開，正在選擇新的房主</h2><div class="ring"><b id="mleft">10</b></div><p id="mtext"></p></div></div>
 <div id="busy" class="veil" hidden><div class="card"><h2 id="btext">載入中</h2><div class="bar"><i id="bbar"></i></div><button type="button" id="bcancel" class="text" hidden>取消</button></div></div>
-<div id="ask" class="veil" hidden><div class="card"><h2>要離開房間嗎？</h2><div class="row"><button type="button" id="ano" class="big">繼續玩</button><button type="button" id="ayes" class="ghost">離開</button></div></div></div>
+<div id="ask" class="veil" hidden><div class="card"><h2 id="asktext">要離開房間嗎？</h2><div class="row"><button type="button" id="ano" class="big">繼續玩</button><button type="button" id="ayes" class="ghost">離開</button></div></div></div>
 <nav id="tools"><button type="button" id="bfull" aria-label="全螢幕" hidden></button><button type="button" id="bmute" aria-label="靜音"></button><button type="button" id="bmenu" aria-label="離開房間" hidden></button></nav>
 <div id="toast" role="status"></div>
 <noscript>請開啟 JavaScript 才能遊玩。</noscript>

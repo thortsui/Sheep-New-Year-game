@@ -247,16 +247,3 @@ export function unpack(b) {
 /** 訪客的操作：序號、移動、方向，共 7 位元組 */
 export function packInput(seq, mx, mz, yaw) { const w = new W(8); w.u8(1); w.u16(seq & 65535); w.i8(mx * 127); w.i8(mz * 127); w.i16(wrap(yaw) * ANG); return w.done(); }
 export function unpackInput(b) { if (!(b instanceof ArrayBuffer) || b.byteLength !== 7) return null; const r = new R(b); if (r.u8() !== 1) return null; const o = { seq: r.u16(), mx: r.i8() / 127, mz: r.i8() / 127, yaw: r.i16() / ANG }; return Math.abs(o.yaw) <= 3.1417 ? o : null; }
-
-/* ================= 簡單機器人（測試與單機練習） ================= */
-/** 每一步呼叫一次；mem 是給每個機器人的記憶 */
-export function botThink(sim, id, mem) {
-  const s = sim.s, a = sim.actor(id); if (!a || a.act === 'dead' || s.phase !== 'play') return; const rnd = Math.random, foes = s.actors.filter(b => b.role !== a.role && b.act !== 'dead');
-  let t = null, d = 1e9; for (const f of foes) { const e = hyp(f.x - a.x, f.z - a.z) + (f.act === 'down' || f.act === 'fly' ? 6 : 0); if (e < d) { d = e; t = f; } } if (!t) return;
-  mem.turn = (mem.turn ?? 0) - DT; if (mem.turn <= 0) { mem.turn = .4 + rnd() * .9; mem.side = rnd() < .5 ? -1 : 1; mem.bias = rnd() * .7; }
-  const aim = Math.atan2(t.x - a.x, t.z - a.z); let go = aim, sp = 1;
-  if (a.role === 'nian') { go += mem.side * mem.bias * .4; if (d < 2 && rnd() < .12) sim.skill(id, 1, aim); else if (d > 3 && d < 8 && rnd() < .05) sim.skill(id, 0, aim); else if (s.shots.some(q => !q.reflected && hyp(q.tx - a.x, q.tz - a.z) < 1.8 && q.t > .55) && rnd() < .1) sim.skill(id, 2, aim); }
-  else { const mad = t.act === 'charge_warn' || d < 4.5; go = mad ? aim + Math.PI + mem.side * .9 : d > 9 ? aim + mem.side * .5 : aim + mem.side * 1.5; sp = mad ? 1 : .75; if (mad && rnd() < .04) sim.skill(id, 0, go); else if (rnd() < .025) sim.skill(id, 1, aim); else if (d < 14 && rnd() < .015) sim.skill(id, 2, aim); }
-  if (Math.abs(a.x) > 11.5 || Math.abs(a.z) > 11.5) go = Math.atan2(-a.x, -a.z) + mem.side * .6;
-  sim.input(id, Math.sin(go) * sp, Math.cos(go) * sp, go);
-}
