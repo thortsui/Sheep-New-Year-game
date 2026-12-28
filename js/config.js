@@ -1,7 +1,7 @@
 // 所有可調的數值都在這裡。距離公尺、時間秒（NET 是毫秒）。
 // 【定】＝使用者決定，不可自行更改；其餘是建議值，可以調。規則說明見 docs/遊戲規格.md
 
-export const VERSION = '2';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
+export const VERSION = '3';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
 
 /** 場地：以原點為中心的正方形，角色中心可走 ±half。blocks 是障礙物（擋人、擋衝撞、擋沖天炮）；h 是畫面用的參考高度 */
 export const ARENA = {
@@ -31,7 +31,7 @@ export const HUMAN = {
   r: 0.4, speed: 4.6,
   cd: [4, 3, 6],     // 【定】衝刺、丟鞭炮、沖天炮
   dash: { dist: 4, time: 0.25 },
-  throw: { time: 0.35, fly: 1.0, r: 1.8, high: 4.5, hand: 1.3 },   // time 是丟的動作（可以邊走），high 是拋物線最高點
+  throw: { time: 0.35, fly: .6, r: 1.8, high: 1.7, hand: 1.3 },    // time 是丟的動作（可以邊走），high 是拋物線最高點
   rocket: { warn: 0.5, time: 0.25, range: 16, speed: 22, y: 1.0, r: 0.3, boom: 1.2, width: 0.9 },
   down: 1.2, safe: 1.0,   // 倒地、起身後不會再被擊退的時間
 };
@@ -39,9 +39,9 @@ export const HUMAN = {
 export const NIAN = {
   r: 0.8, speed: 5.0,
   cd: [5, 0, 10],    // 【定】衝撞、頂、變澎
-  charge: { warn: 0.8, dist: 9, time: 0.5, width: 2.2 },
-  butt: { warn: 0.35, total: 0.6, r: 2.4, angle: Math.PI * 0.6 },  // angle 是扇形總張角
-  puff: { time: 1.5, r: 1.7, move: 0.55 },                         // r 是反彈的範圍，move 是期間移動速度倍率
+  charge: { warn: .55, dist: 9, time: 0.5, width: 2.2 },
+  butt: { warn: .18, total: .38, r: 2.4, angle: Math.PI * 0.6 },  // angle 是扇形總張角
+  puff: { time: 1.5, r: 2, h: 3.4, move: 0.55, back: { fly: .6, high: 1.7 } },   // r、h 是反彈的範圍與高度，move 是期間移動速度倍率，back 是彈回去的鞭炮
   safe: 0.6,         // 被炸到後的無敵時間
   cool: { from: 4, step: 0.06, min: 0.5 },   // 超過 from 個一般人後，每人少 step，最低 min
   hpPer: 5,          // 【定】血量＝一般人數×5
@@ -61,18 +61,18 @@ export const BOT = {
   solo: 5,                 // 電腦模式預設幾個 NPC
   think: .12,              // 幾秒想一次（每個 NPC 錯開），中間只照原方向走
   lag: [.18, .32],         // 看到的對手位置晚幾秒
-  react: [.22, .5], behind: .2, miss: .14,   // 看到預警後的反應時間、背後的再慢多少、完全沒注意到的機率
+  react: [.15, .36], behind: .2, miss: .14,   // 看到預警後的反應時間、背後的再慢多少、完全沒注意到的機率
   focus: 2,                // 同時最多顧得了幾個預警
   turn: 11,                // 轉身速度（弧度／秒）
   human: {
     keep: [4.5, 8], safe: 5.5, panic: 3.2, space: 3, woolFar: 6, greedy: .3, lazy: .3,   // 想保持的距離、多遠算安全、多近會衝刺逃、和同伴的間隔、撿羊毛
-    wait: [[.2, 1.2], [.1, .9], [.1, 1.2]], dashOut: .55,                                // 冷卻好了之後幾秒內才用；用衝刺躲預警的機率
-    rocket: [4, 13], lead: [.7, 1.1], miss: .07, punish: .6, wild: .07, turns: .5,                   // 沖天炮距離、提前量、角度誤差；年獸停下來時／移動時每次考慮丟鞭炮的機率；同伴每有一顆在天上就少丟多少
+    wait: [[.2, 1.2], [1.7, 4.4], [.5, 2]], dashOut: .55,                                // 冷卻好了之後幾秒內才用；用衝刺躲預警的機率
+    rocket: [4, 13], lead: [.7, 1.1], miss: .1, punish: .25, wild: .02, turns: .5,                   // 沖天炮距離、提前量、角度誤差；年獸停下來時／移動時每次考慮丟鞭炮的機率；同伴每有一顆在天上就少丟多少
   },
   nian: {
     rest: [.7, 1.5], restCharge: .05, restButt: 0, crowdRest: .9, crowdMiss: .6,   // 衝撞、頂之後喘口氣幾秒與機率；應付的人越多，越常喘氣、越容易漏看預警
-    wait: [[.2, 1.6], [.2, .9], [.5, 2]], lazy: .2, buttFar: 1.7, butt: .7, charge: [2.5, 7.5], lead: [.5, 1], miss: .1, puffMany: .4, puffOne: .5,
-    // 每次考慮時的機率與誤差：多近會頂、頂的機率、衝撞距離、提前量、角度誤差、兩發以上要中／單發要中時變澎的機率
+    wait: [[.2, 1.6], [.2, .9], [.5, 2]], lazy: .2, buttFar: 1.7, butt: .7, charge: [2.5, 7.5], lead: [.5, 1], miss: .1, puffMany: .4, puffOne: .5, soon: .45,
+    // 每次考慮時的機率與誤差：多近會頂、頂的機率、衝撞距離、提前量、角度誤差、兩發以上要中／單發要中時變澎的機率、鞭炮剩幾秒落地才考慮變澎
   },
 };
 /** NPC 的名字（自創；4 個字以內，直放的名單才放得下） */

@@ -1,14 +1,16 @@
 // 特效：全部是實例化的物件池，沒在用的不畫。模型特效用淡出變黑（加法混色）或縮小消失，不需要排序。
 import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { one, MAT } from './view_assets.js';
-import { ARENA } from './config.js';
+import { ARENA, NIAN } from './config.js';
 
 const { sin, cos, PI, random, min, max } = Math, R = (a, b) => a + random() * (b - a), pick = a => a[random() * a.length | 0];
 const M = new T.Matrix4(), Q = new T.Quaternion(), Q2 = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), C = new T.Color(), E = new T.Euler(), Y = new T.Vector3(0, 1, 0), Z = new T.Vector3(0, 0, 1);
 
 class Pool {
-  /** mode：'face' 永遠面向鏡頭、'flat' 貼地、'free' 自由旋轉；dim＝加法混色用變黑淡出 */
-  constructor(scene, geo, mat, cap, { mode = 'free', dim = false, order = 0 } = {}) {
+  /** mode：'face' 永遠面向鏡頭、'flat' 貼地、'free' 自由旋轉；dim＝加法混色用變黑淡出、fade＝一般混色用透明度淡出（材質要經過 faded()） */
+  constructor(scene, geo, mat, cap, { mode = 'free', dim = false, fade = false, order = 0 } = {}) {
+    if (fade) { this.fade = new T.InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(T.DynamicDrawUsage); geo = geo.clone().setAttribute('fade', this.fade); }
     this.m = new T.InstancedMesh(geo, mat, cap); this.m.frustumCulled = false; this.m.count = 0; this.m.visible = false; this.m.renderOrder = order; this.m.instanceMatrix.setUsage(T.DynamicDrawUsage); this.m.setColorAt(0, C.set('#fff')); this.m.instanceColor.setUsage(T.DynamicDrawUsage);
     this.cap = cap; this.mode = mode; this.dim = dim; this.L = []; this.free = []; scene.add(this.m);
   }
@@ -22,15 +24,72 @@ class Pool {
     for (const p of L) {
       if (p.t < 0) continue; const k = p.t / p.life, d = max(0, 1 - p.drag * dt); p.vx *= d; p.vz *= d; p.vy = p.vy * d - p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.rx += p.wx * dt; p.ry += p.wy * dt; p.rz += p.wz * dt;
       if (p.floor !== undefined && p.y < p.floor) { p.y = p.floor; p.vx *= .8; p.vz *= .8; p.vy = 0; p.wx = p.wy = p.wz = 0; }
-      const e = 1 - (1 - min(1, k / p.pop)) ** 3, f = k < p.hold ? 1 : 1 - (k - p.hold) / (1 - p.hold); let s = p.s0 + (p.s1 - p.s0) * e; if (!this.dim) s *= f;
+      const e = 1 - (1 - min(1, k / p.pop)) ** 3, f = k < p.hold ? 1 : 1 - (k - p.hold) / (1 - p.hold); let s = p.s0 + (p.s1 - p.s0) * e; if (this.fade) this.fade.array[n] = f; else if (!this.dim) s *= f;
       if (p.follow) p.follow(p); V.set(p.x, p.y, p.z);
       if (this.mode === 'face') { Q.copy(cam.quaternion); if (p.rz) Q.multiply(Q2.setFromAxisAngle(Z, p.rz)); } else Q.setFromEuler(E.set(p.rx, p.ry, p.rz, 'YXZ'));
       M.compose(V, Q, S.copy(p.sc).multiplyScalar(max(.0001, s))); this.m.setMatrixAt(n, M); this.m.setColorAt(n, this.dim ? C.copy(p.c).multiplyScalar(f) : p.c); n++;
     }
-    this.m.count = n; this.m.visible = n > 0; if (n) { this.m.instanceMatrix.needsUpdate = true; this.m.instanceColor.needsUpdate = true; this.m.instanceMatrix.clearUpdateRanges(); this.m.instanceMatrix.addUpdateRange(0, n * 16); }
+    this.m.count = n; this.m.visible = n > 0; if (n) { this.m.instanceMatrix.needsUpdate = true; this.m.instanceColor.needsUpdate = true; this.m.instanceMatrix.clearUpdateRanges(); this.m.instanceMatrix.addUpdateRange(0, n * 16); if (this.fade) this.fade.needsUpdate = true; }
   }
   clear() { for (const p of this.L) { p.follow = null; this.free.push(p); } this.L.length = 0; this.m.count = 0; this.m.visible = false; }
 }
+/* ---------- 鞭炮、沖天炮、羊毛絮：飛行中和手上共用同一份 ---------- */
+const paint = (g, color, shade = 0) => { const p = g.attributes.position, n = g.attributes.normal, a = new Float32Array(p.count * 3); C.set(color); for (let i = 0; i < p.count; i++) { const k = 1 - shade * (.5 - .5 * n.getY(i)); a[i * 3] = C.r * k; a[i * 3 + 1] = C.g * k; a[i * 3 + 2] = C.b * k; } g.setAttribute('color', new T.BufferAttribute(a, 3)); return g; }, made = {};
+/** 全場最紅的東西：不受燈光、霧和色調映射影響，明暗直接畫在頂點色上 */
+function cracker() {
+  const g = one('cracker').clone(), c = g.attributes.color, n = g.attributes.normal; g.computeBoundingBox(); g.translate(0, -.1, 0);
+  for (let i = 0; i < c.count; i++) { const r = c.getX(i), k = .8 + .2 * n.getZ(i) * .6 + .1 * n.getX(i); const y = g.attributes.position.getY(i), cap = abs2(n.getY(i)) > .7 && y < .09 && Math.hypot(g.attributes.position.getX(i), g.attributes.position.getZ(i)) < .046; if (cap) c.setXYZ(i, .6, 0, .003); else if (r > .15 && c.getY(i) < r * .3) c.setXYZ(i, k, 0, .004 * k); else c.setXYZ(i, min(1, r * 1.5), min(.8, c.getY(i) * 1.5), c.getZ(i)); }
+  return { geo: g, mat: new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false }) };
+}
+/** 一整支粗的沖天炮，頭朝 +y，原點在炮身中間。大紅，只有細金邊；明暗畫在頂點色上，看得出立體 */
+function rocket() {
+  const L = [], add = (g, c, y = 0) => { g = paint((g.index ? g.toNonIndexed() : g).translate(0, y, 0), c); const n = g.attributes.normal, a = g.attributes.color; for (let i = 0; i < a.count; i++) { const k = .68 + .32 * max(0, n.getX(i) * .5 - n.getZ(i) * .75 + n.getY(i) * .45); a.setXYZ(i, a.getX(i) * k, a.getY(i) * k, a.getZ(i) * k); } L.push(g); }, tube = (r, h, y, c, r2 = r) => add(new T.CylinderGeometry(r2, r, h, 18), c, y), A = '#ff0010', B = '#c2000c', AU = '#ffc02e';
+  tube(.17, .66, 0, A); for (const y of [-.2, .02]) tube(.176, .07, y, B); for (const y of [-.32, .32]) tube(.184, .03, y, AU); tube(.2, .03, .345, AU); tube(.2, .38, .55, A, .012); tube(.1, .1, -.38, '#5a0a0a', .13); tube(.026, .85, -.75, '#8a1a10');
+  for (let i = 0; i < 4; i++) add(new T.BoxGeometry(.2, .24, .035).translate(.22, 0, 0).rotateY(i * PI / 2), B, -.28); return { geo: mergeGeometries(L), mat: new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false }) };
+}
+/** 炸開的羊毛絮：純白、扁扁一撮，沒有金色捲紋和火苗，和可撿的羊毛球分得出來 */
+function tuft() { const L = []; for (const [x, y, z, r] of [[0, 0, 0, .2], [.18, .03, .05, .14], [-.17, .02, -.04, .15], [.04, .06, .16, .13], [-.03, .05, -.17, .12]]) L.push(new T.IcosahedronGeometry(r, 1).scale(1, .72, 1).translate(x, y, z)); const g = mergeGeometries(L); return { geo: paint(g, '#ffffff', .3), mat: new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }) }; }
+export const prop = n => made[n] ||= { cracker, rocket, tuft }[n]();
+
+/** 大紅拖尾：比鞭炮深一點、半透明，才看得出鞭炮的輪廓。每個鞭炮一條連續的帶子，面向鏡頭，尾巴漸漸變細變透明；鞭炮沒了還會留一下 */
+class Trails {
+  constructor(scene, cap = 26, N = 30) {
+    this.cap = cap; this.N = N; this.life = .44; this.L = Array.from({ length: cap }, () => ({ id: null, p: new Float32Array(N * 4), n: 0, live: false })); const g = this.g = new T.BufferGeometry(), idx = [];
+    for (let k = 0; k < cap; k++) for (let i = 0; i < N - 1; i++) { const a = (k * N + i) * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+    g.setIndex(idx); this.pos = new T.BufferAttribute(new Float32Array(cap * N * 6), 3).setUsage(T.DynamicDrawUsage); this.uv = new T.BufferAttribute(new Float32Array(cap * N * 4), 2).setUsage(T.DynamicDrawUsage); g.setAttribute('position', this.pos); g.setAttribute('uv', this.uv);
+    this.m = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 u;void main(){float e=smoothstep(1.,.35,abs(u.x));gl_FragColor=vec4(.6,0.,.006,e*u.y*.8);
+#include <colorspace_fragment>
+}` })); this.m.name = 'trail'; this.m.frustumCulled = false; this.m.renderOrder = 3; this.m.visible = false; scene.add(this.m); this.a = new T.Vector3(); this.b = new T.Vector3();
+  }
+  /** 每幀記一次位置；太密就只更新最前面那一點 */
+  push(id, x, y, z, t) {
+    let s = this.L.find(s => s.id === id); if (!s) { s = this.L.find(s => s.id === null); if (!s) return; s.id = id; s.n = 0; } s.live = true; const p = s.p;
+    if (s.n > 1 && t - p[(s.n - 2) * 4 + 3] < .014) s.n--; else if (s.n === this.N) { p.copyWithin(0, 4); s.n--; } p.set([x, y, z, t], s.n * 4); s.n++;
+  }
+  update(cam, t) {
+    const P = this.pos.array, U = this.uv.array, N = this.N; let k = 0;
+    for (const s of this.L) {
+      if (s.id === null) continue; const p = s.p; let cut = 0; while (cut < s.n && t - p[cut * 4 + 3] > this.life) cut++; if (cut) { p.copyWithin(0, cut * 4, s.n * 4); s.n -= cut; } if (!s.live && s.n < 2) { s.id = null; continue; } s.live = false; if (s.n < 2) continue;
+      for (let i = 0; i < N; i++) {
+        const j = min(i, s.n - 1), o = j * 4, a = max(0, j - 1) * 4, b = min(s.n - 1, j + 1) * 4, f = max(0, 1 - (t - p[o + 3]) / this.life), w = .05 + .17 * f, q = (k * N + i) * 2;
+        this.a.set(p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]); this.b.set(cam.position.x - p[o], cam.position.y - p[o + 1], cam.position.z - p[o + 2]); this.a.cross(this.b).normalize().multiplyScalar(w);
+        for (let e = 0; e < 2; e++) { const d = e ? -1 : 1, v = (q + e) * 3; P[v] = p[o] + this.a.x * d; P[v + 1] = p[o + 1] + this.a.y * d; P[v + 2] = p[o + 2] + this.a.z * d; U[(q + e) * 2] = d; U[(q + e) * 2 + 1] = min(1, f * 1.5); }
+      } k++;
+    }
+    this.m.visible = k > 0; this.g.setDrawRange(0, k * (N - 1) * 6); if (k) { this.pos.clearUpdateRanges(); this.pos.addUpdateRange(0, k * N * 6); this.uv.clearUpdateRanges(); this.uv.addUpdateRange(0, k * N * 4); this.pos.needsUpdate = this.uv.needsUpdate = true; }
+  }
+  clear() { for (const s of this.L) { s.id = null; s.n = 0; s.live = false; } this.m.visible = false; }
+}
+
+/** 大紅色特效的材質：加法混色疊在暖色地板上會變粉橘白，所以用一般混色，也不吃燈光和色調映射 */
+const faded = o => { const m = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false, ...o }); m.onBeforeCompile = s => { s.vertexShader = 'attribute float fade;varying float vFade;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade=fade;'); s.fragmentShader = 'varying float vFade;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'diffuseColor.a*=vFade;\n#include <opaque_fragment>'); }; m.customProgramCacheKey = () => 'fade'; return m; };
+/** 爆開的直線火花：往上半球放射的細長尖刺。要像煙火，不要像液體噴濺 */
+function rays(n = 26) { const L = []; for (let i = 0; i < n; i++) { const h = .06 + .9 * ((i * .618) % 1), a = i * 2.4, l = i % 3 ? .5 : .72, g = new T.ConeGeometry(.022, l, 4).translate(0, .38 + l / 2, 0); L.push(g.applyQuaternion(Q.setFromUnitVectors(Y, V.set(cos(a) * Math.sqrt(1 - h * h), h, sin(a) * Math.sqrt(1 - h * h))))); } return mergeGeometries(L); }
+/** 四角星，火星用 */
+function starTex(s = 64) { const c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d'), m = s / 2; g.fillStyle = '#fff'; g.beginPath(); for (let i = 0; i < 8; i++) { const r = i % 2 ? m * .24 : m * .96, a = i * PI / 4; g.lineTo(m + sin(a) * r, m - cos(a) * r); } g.fill(); return new T.CanvasTexture(c); }
+/** 把模型整個塗成深淺不同的大紅，看得出一片一片 */
+const redden = g => { g = g.clone(); const n = g.attributes.normal, a = new Float32Array(n.count * 3); for (let i = 0; i < n.count; i++) { a[i * 3] = .62 + .38 * Math.abs(n.getY(i) * .6 + n.getX(i) * .5); a[i * 3 + 1] = 0; a[i * 3 + 2] = .004; } g.setAttribute('color', new T.BufferAttribute(a, 3)); return g; };
+
 /** 每幀重新填的實例（飛行物、羊毛、腳下陰影） */
 class Fill { constructor(scene, geo, mat, cap, order = 0) { this.m = new T.InstancedMesh(geo, mat, cap); this.m.frustumCulled = false; this.m.renderOrder = order; this.m.instanceMatrix.setUsage(T.DynamicDrawUsage); this.cap = cap; this.begin(); scene.add(this.m); } begin() { this.n = 0; } put(m) { if (this.n < this.cap) this.m.setMatrixAt(this.n++, m); } end() { this.m.count = this.n; this.m.visible = this.n > 0; this.m.instanceMatrix.needsUpdate = true; } }
 
@@ -41,24 +100,24 @@ class Warns {
   constructor(scene) { this.scene = scene; this.L = []; this.geo = new T.PlaneGeometry(1, 1).rotateX(-PI / 2); for (let i = 0; i < 28; i++) this.make(); }
   make() {
     const m = new T.ShaderMaterial({
-      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, uniforms: { shape: { value: 0 }, size: { value: new T.Vector2(1, 1) }, ang: { value: 1 }, k: { value: 0 }, time: { value: 0 } },
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, uniforms: { shape: { value: 0 }, size: { value: new T.Vector2(1, 1) }, ang: { value: 1 }, k: { value: 0 }, time: { value: 0 }, man: { value: 0 } },
       vertexShader: 'uniform vec2 size;varying vec2 p;void main(){p=position.xz*size;gl_Position=projectionMatrix*modelViewMatrix*vec4(p.x,0.,p.y,1.);}',
-      fragmentShader: `uniform float shape,ang,k,time;uniform vec2 size;varying vec2 p;
+      fragmentShader: `uniform float shape,ang,k,time,man;uniform vec2 size;varying vec2 p;
 void main(){float d,f,s=0.;vec2 h=size*.5;
 if(shape<.5){d=max(abs(p.x)-h.x,abs(p.y)-h.y);f=(p.y+h.y)/size.y;float c=abs(p.x)*.9-p.y+time*4.;s=smoothstep(.42,.5,abs(fract(c*.55)-.5)+.12);}
 else if(shape<1.5){float r=length(p),a=abs(atan(p.x,p.y));d=max(r-h.x,(a-ang*.5)*r);f=r/h.x;s=smoothstep(.4,.5,abs(fract(r*1.6-time*2.)-.5)+.08);}
 else{float r=length(p);d=r-h.x;f=r/h.x;s=max(smoothstep(.09,.05,abs(p.x)),smoothstep(.09,.05,abs(p.y)))*step(r,h.x*.32)+smoothstep(.07,.03,abs(r-h.x*.32));}
 if(d>0.)discard;float edge=smoothstep(-.17,-.09,d),fill=step(f,k),pulse=.5+.5*sin(time*18.);
-vec3 c=mix(vec3(.8,.0,.0),vec3(1.,.05,.01),fill);c=mix(c,vec3(1.,.78,.55),edge*(.35+.35*pulse));c=mix(c,vec3(1.,.35,.2),s*.35);
-float al=.5+.28*fill+.12*s;al=max(al,edge*.95);gl_FragColor=vec4(c,al);
+vec3 c=mix(mix(vec3(1.,.31,.0),vec3(1.,.55,.01),fill),mix(vec3(.01,.12,.62),vec3(.03,.34,1.),fill),man);c=mix(c,mix(vec3(1.,.95,.5),vec3(.75,.95,1.),man),edge*(.55+.45*pulse));c=mix(c,mix(vec3(1.,.8,.2),vec3(.3,.75,1.),man),s*.5);
+float al=.7+.18*fill+.12*s;al=max(al,edge*.95);gl_FragColor=vec4(c,al);
 #include <colorspace_fragment>
 }` });
     const o = new T.Mesh(this.geo, m); o.frustumCulled = false; o.visible = false; o.renderOrder = 2; this.scene.add(o); this.L.push(o); return o;
   }
-  /** 只畫 frame().warns 給的 */
+  /** 只畫 frame().warns 給的；年獸的是亮橘黃，一般人的是藍色 */
   set(warns, t) {
     warns.forEach((w, i) => {
-      const o = this.L[i] || this.make(), u = o.material.uniforms, k = w.dur ? min(1, w.t / w.dur) : 1; o.visible = true; o.rotation.y = w.yaw || 0; u.k.value = k; u.time.value = t; u.ang.value = w.angle || 1;
+      const o = this.L[i] || this.make(), u = o.material.uniforms, k = w.dur ? min(1, w.t / w.dur) : 1; o.visible = true; o.rotation.y = w.yaw || 0; u.man.value = w.side === 'human' ? 1 : 0; u.k.value = k; u.time.value = t; u.ang.value = w.angle || 1;
       if (w.shape === 'line') { u.shape.value = 0; u.size.value.set(w.width, w.len); o.position.set(w.x + sin(w.yaw) * w.len / 2, .035, w.z + cos(w.yaw) * w.len / 2); }
       else { u.shape.value = w.shape === 'fan' ? 1 : 2; u.size.value.set(w.r * 2, w.r * 2); o.position.set(w.x, .04, w.z); }
     });
@@ -66,20 +125,24 @@ float al=.5+.28*fill+.12*s;al=max(al,edge*.95);gl_FragColor=vec4(c,al);
   }
 }
 
-const RED = ['#ff3b22', '#e02318', '#ff5a2a', '#ffc24a', '#c81c14'], FW = ['peony', 'willow', 'palm', 'ring', 'burst', 'heart'];
+const PAPER = ['#ff0010', '#f0000e', '#d8000c', '#b80010'], HOT = ['#ff0010', '#ff1408', '#e6000c'], FW = ['peony', 'willow', 'palm', 'ring', 'burst', 'heart'];
 export class Fx {
   constructor(scene) {
-    this.scene = scene; this.t = 0; this.shake = 0; this.show = []; const add = new T.MeshBasicMaterial({ vertexColors: true, blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false }), P = (n, mat, cap, o) => new Pool(scene, one(n), mat, cap, o); this.P = {}; const p = this.P;
-    p.smoke = P('fx_smoke_puff', MAT.puff, 40); p.foot = P('fx_dust_foot', MAT.puff, 36); p.trail = P('fx_dust_trail', MAT.puff, 10); p.wool1 = P('fx_wool_burst_1', MAT.wool, 5); p.wool2 = P('fx_wool_burst_2', MAT.wool, 5); p.wool3 = P('fx_wool_burst_3', MAT.wool, 5);
-    p.spark = P('fx_spark_spray', add, 24, { dim: true }); p.confetti = P('fx_confetti', new T.MeshLambertMaterial({ vertexColors: true, emissive: '#7a2418', emissiveIntensity: .7 }), 10); p.lines = P('fx_speed_lines', add, 12, { dim: true }); p.tunnel = P('fx_speed_tunnel', add, 6, { dim: true });
+    this.scene = scene; this.t = 0; this.shake = 0; this.show = []; this.st = new Map(); const add = new T.MeshBasicMaterial({ vertexColors: true, blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false }), P = (n, mat, cap, o) => new Pool(scene, one(n), mat, cap, o); this.P = {}; const p = this.P;
+    p.smoke = P('fx_smoke_puff', MAT.puff, 70); p.foot = P('fx_dust_foot', MAT.puff, 36); p.trail = P('fx_dust_trail', MAT.puff, 10); p.wool1 = P('fx_wool_burst_1', MAT.wool, 5); p.wool2 = P('fx_wool_burst_2', MAT.wool, 5); p.wool3 = P('fx_wool_burst_3', MAT.wool, 5);
+    p.spark = P('fx_spark_spray', add, 24, { dim: true }); p.confetti = new Pool(scene, redden(one('fx_confetti')), new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 10); p.rspark = new Pool(scene, redden(rays()), faded({ vertexColors: true, side: T.DoubleSide }), 24, { fade: true, order: 5 }); p.lines = P('fx_speed_lines', add, 12, { dim: true }); p.tunnel = P('fx_speed_tunnel', add, 6, { dim: true });
     for (let i = 1; i < 4; i++) p['wind' + i] = P('fx_wind_dash_' + i, add, 12, { dim: true }); for (const n of FW) p[n] = P('fx_fw_' + n, add, 8, { dim: true });
     const quad = new T.PlaneGeometry(1, 1), glow = new T.MeshBasicMaterial({ map: radial([[0, '#fff'], [.25, 'rgba(255,235,200,.85)'], [.6, 'rgba(255,170,90,.25)'], [1, 'rgba(0,0,0,0)']]), blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
     const ring = new T.MeshBasicMaterial({ map: radial([[0, 'rgba(0,0,0,0)'], [.62, 'rgba(0,0,0,0)'], [.84, '#fff'], [.94, 'rgba(255,190,120,.5)'], [1, 'rgba(0,0,0,0)']]), blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
     p.glow = new Pool(scene, quad, glow, 150, { mode: 'face', dim: true, order: 4 }); p.ring = new Pool(scene, quad.clone().rotateX(-PI / 2), ring, 16, { dim: true, order: 3 });
-    const paper = new T.PlaneGeometry(.11, .15); p.paper = new Pool(scene, paper, new T.MeshBasicMaterial({ side: T.DoubleSide }), 420);
-    this.cr = new Fill(scene, one('cracker'), MAT.prop, 24); this.ro = new Fill(scene, one('rocket'), MAT.prop, 24); this.wo = new Fill(scene, one('wool_ball'), MAT.wool, 44); this.wo.m.castShadow = false;
+    p.rglow = new Pool(scene, quad, faded({ map: radial([[0, 'rgba(255,255,255,1)'], [.35, 'rgba(255,255,255,.92)'], [.7, 'rgba(255,255,255,.4)'], [1, 'rgba(255,255,255,0)']]) }), 170, { mode: 'face', fade: true, order: 4 });
+    p.rstar = new Pool(scene, quad, faded({ map: starTex() }), 170, { mode: 'face', fade: true, order: 5 });
+    p.rring = new Pool(scene, quad.clone().rotateX(-PI / 2), faded({ map: radial([[0, 'rgba(255,255,255,0)'], [.6, 'rgba(255,255,255,.12)'], [.82, 'rgba(255,255,255,1)'], [.93, 'rgba(255,255,255,.9)'], [1, 'rgba(255,255,255,0)']]) }), 14, { fade: true, order: 3 });
+    const paper = new T.PlaneGeometry(.11, .15); p.paper = new Pool(scene, paper, new T.MeshBasicMaterial({ side: T.DoubleSide, toneMapped: false }), 420);
+    const cr = prop('cracker'), ro = prop('rocket'), tu = prop('tuft'); p.tuft = new Pool(scene, tu.geo, tu.mat, 170); this.trail = new Trails(scene);
+    this.cr = new Fill(scene, cr.geo, cr.mat, 24); this.ro = new Fill(scene, ro.geo, ro.mat, 24); this.wo = new Fill(scene, one('wool_ball'), MAT.wool, 44); this.wo.m.castShadow = false;
     this.sh = new Fill(scene, quad.clone().rotateX(-PI / 2), new T.MeshBasicMaterial({ map: radial([[0, 'rgba(20,4,8,.62)'], [.5, 'rgba(20,4,8,.4)'], [1, 'rgba(20,4,8,0)']]), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 70, 1);
-    // 沖天炮瞄準線：只有自己看得到，淺藍色，和紅色預警分開
+    // 沖天炮瞄準線：只有自己看得到，淺藍色，和橘黃色的年獸預警分開
     this.aimM = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-PI / 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, uniforms: { size: { value: new T.Vector2(1, 1) }, time: { value: 0 }, off: { value: 0 } }, vertexShader: 'uniform vec2 size;varying vec2 p;void main(){p=position.xz*size;gl_Position=projectionMatrix*modelViewMatrix*vec4(p.x,0.,p.y,1.);}',
       fragmentShader: `uniform vec2 size;uniform float time,off;varying vec2 p;void main(){vec2 h=size*.5;float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(fract((abs(p.x)-p.y+time*3.)*.6)-.5)),f=smoothstep(h.y,h.y-1.2,p.y);vec3 c=mix(vec3(.12,.62,.95),vec3(.8,.97,1.),max(e,s*.8));c=mix(c,vec3(.45),off);gl_FragColor=vec4(c,max(.5,max(e*.95,s*.8))*mix(.35,1.,f)*(1.-.55*off));
 #include <colorspace_fragment>
@@ -87,18 +150,33 @@ export class Fx {
     this.warn = new Warns(scene); this.low = false; this.last = new Map();
   }
   n(k) { return this.low ? Math.ceil(k * .5) : k; }
-  scraps(x, y, z, n, v = 5, up = 5) { for (let i = this.n(n); i--;) { const a = R(0, 2 * PI), s = R(.3, 1) * v; this.P.paper.add(x, y, z, { vx: sin(a) * s, vz: cos(a) * s, vy: R(.4, 1) * up, g: 6.5, drag: 1.7, s0: R(.8, 1.5), life: R(1.4, 2.6), hold: .75, color: pick(RED), rx: R(0, 6), ry: R(0, 6), wx: R(-12, 12), wy: R(-9, 9), wz: R(-12, 12), floor: .03, pop: .05 }); } }
+  scraps(x, y, z, n, v = 5, up = 5) { for (let i = this.n(n); i--;) { const a = R(0, 2 * PI), s = R(.3, 1) * v; this.P.paper.add(x, y, z, { vx: sin(a) * s, vz: cos(a) * s, vy: R(.4, 1) * up, g: 6.5, drag: 1.7, s0: R(.8, 1.5), life: R(1.4, 2.6), hold: .75, color: pick(PAPER), rx: R(0, 6), ry: R(0, 6), wx: R(-12, 12), wy: R(-9, 9), wz: R(-12, 12), floor: .03, pop: .05 }); } }
+  /** 鞭炮、沖天炮爆炸：火光、衝擊波、火星、紙屑全部大紅；淡色的煙晚一點才冒，不蓋掉紅色 */
   boom(x, y, z, r = 1.8) {
-    const p = this.P; y = max(.35, y); p.glow.add(x, y + .3, z, { s0: 1, s1: r * 3.4, life: .34, color: '#ffb347', k: 1.6, pop: .5, hold: .15 }); p.glow.add(x, y + .3, z, { s0: .6, s1: r * 1.7, life: .2, color: '#fff3d0', k: 2, hold: .3 }); p.ring.add(x, .07, z, { s0: .5, s1: r * 2.5, life: .42, color: '#ffa04a', k: 1.3, pop: .9, hold: .2 });
-    for (let i = 0; i < 3; i++) p.spark.add(x, y + .2, z, { s0: .5, s1: r * R(.8, 1.15), life: R(.28, .45), color: pick(['#ffd27a', '#ff9a3c', '#ffe9b0']), k: 1.5, ry: R(0, 6), rx: R(-.5, .5), pop: .5, hold: .4 }); p.confetti.add(x, y + .4, z, { s0: .3, s1: r * .75, vy: 1.6, g: 3, life: .8, ry: R(0, 6), wy: 2, hold: .45 });
-    for (let i = this.n(6); i--;) { const a = R(0, 2 * PI), v = R(.8, 2.4); p.smoke.add(x + sin(a) * .3, y + R(0, .4), z + cos(a) * .3, { vx: sin(a) * v, vz: cos(a) * v, vy: R(.4, 1.8), drag: 2, s0: .4, s1: R(.8, 1.35), life: R(.55, 1), ry: R(0, 6), wy: R(-1, 1), hold: .35, color: '#ffd9bd' }); } this.scraps(x, y + .3, z, 30);
+    const p = this.P; y = max(.35, y); p.rglow.add(x, y + 1.1, z, { s0: 1, s1: r * 2.5, life: .4, color: '#d8000c', pop: .4, hold: .35 }); p.rglow.add(x, y + .7, z, { s0: .8, s1: r * 1.5, life: .34, color: '#ff0a10', pop: .35, hold: .5 }); p.rring.add(x, .07, z, { s0: .5, s1: r * 2.7, life: .5, color: '#ff0010', pop: .8, hold: .4 });
+    for (let i = 0; i < 4; i++) p.rspark.add(x, y + .2, z, { s0: .6, s1: r * R(.95, 1.35), life: R(.34, .52), color: '#ffffff', ry: R(0, 6), rx: R(-.5, .5), pop: .5, hold: .5 }); p.confetti.add(x, y + .4, z, { s0: .4, s1: r * .85, vy: 1.6, g: 3, life: .8, ry: R(0, 6), wy: 2, hold: .45 });
+    for (let i = this.n(16); i--;) { const a = R(0, 2 * PI), v = R(3, 8); p.rstar.add(x, y + .4, z, { rz: R(0, 6), wz: R(-9, 9), vx: sin(a) * v, vz: cos(a) * v, vy: R(1, 6), g: 9, drag: 1, s0: .7, s1: .4, life: R(.45, .8), color: pick(HOT), hold: .6 }); }
+    for (let i = this.n(5); i--;) { const a = R(0, 2 * PI), v = R(1.2, 2.6); p.smoke.add(x + sin(a) * .5, y + R(0, .4), z + cos(a) * .5, { delay: .2, vx: sin(a) * v, vz: cos(a) * v, vy: R(.4, 1.8), drag: 2, s0: .3, s1: R(.6, 1), life: R(.5, .85), ry: R(0, 6), wy: R(-1, 1), hold: .3, color: '#ffe6dc' }); } this.scraps(x, y + .3, z, 38);
   }
   wool(x, y, z) { const p = this.P, ry = R(0, 6); p.wool1.add(x, y, z, { s0: 1, s1: 1.5, life: .13, hold: 1, ry }); p.wool2.add(x, y, z, { delay: .11, s0: 1.1, s1: 1.7, life: .26, hold: 1, ry }); p.wool3.add(x, y, z, { delay: .35, s0: 1.5, s1: 1.9, vy: .4, g: 3.4, life: .85, hold: .35, ry }); }
   hitStar(x, y, z) { const p = this.P; p.glow.add(x, y, z, { s0: .5, s1: 2.6, life: .22, color: '#ffe0a0', k: 1.7, hold: .2 }); p.spark.add(x, y, z, { s0: .4, s1: 1.5, life: .3, color: '#ffe7a8', k: 1.6, ry: R(0, 6), hold: .4 }); for (let i = 0; i < 4; i++) p.foot.add(x + R(-.4, .4), .05, z + R(-.4, .4), { s0: 1, s1: 2.6, life: .5, ry: R(0, 6), color: '#ffdcc0' }); }
   /** 跟著角色跑的風：get() 回傳角色目前位置 */
   wind(get, big) { const p = this.P, f = q => { const a = get(); if (a) { q.x = a.x; q.z = a.z; q.ry = a.yaw; } }, a = get(); if (!a) return; const k = big ? 1.2 : .62; [1, 2, 3].forEach((i, n) => p['wind' + i].add(a.x, .1, a.z, { delay: n * (big ? .16 : .08), life: big ? .24 : .15, s0: k, ry: a.yaw, follow: f, color: '#ff7436', k: big ? .8 : .5, hold: .5 })); p.lines.add(a.x, .1, a.z, { life: big ? .6 : .32, s0: k * 1.2, s1: k * 1.7, ry: a.yaw, follow: f, color: '#ff9650', k: .9 }); if (big) p.tunnel.add(a.x, 1, a.z, { life: .5, s0: 1.2, s1: 1.7, ry: a.yaw, follow: q => { f(q); q.rz += .1; }, color: '#ff9c4a', k: .8 }); }
   reflect(x, y, z) { const p = this.P; p.ring.add(x, y, z, { s0: .6, s1: 3.6, life: .35, color: '#ffe08a', k: 1.6, rx: R(-.6, .6), rz: R(-.6, .6) }); p.glow.add(x, y, z, { s0: 1, s1: 3, life: .25, color: '#fff0b0', k: 1.7 }); p.spark.add(x, y, z, { s0: .5, s1: 1.8, life: .35, color: '#fff0b8', k: 1.6, ry: R(0, 6) }); }
-  rocketLaunch(x, z, yaw) { const p = this.P; for (let i = 0; i < 5; i++) p.smoke.add(x - sin(yaw) * .3, 1, z - cos(yaw) * .3, { vx: -sin(yaw) * R(1, 3) + R(-.6, .6), vz: -cos(yaw) * R(1, 3) + R(-.6, .6), vy: R(-.2, .8), drag: 2.4, s0: .3, s1: .75, life: R(.4, .7), ry: R(0, 6), color: '#ffe2c8' }); p.glow.add(x + sin(yaw) * .5, 1, z + cos(yaw) * .5, { s0: .4, s1: 1.8, life: .16, color: '#ffc46a', k: 1.6 }); }
+  rocketLaunch(x, z, yaw) { const p = this.P, s = sin(yaw), c = cos(yaw); for (let i = this.n(10); i--;) { const e = i % 2 ? 1 : -1, v = R(2, 5), b = R(0, 2.5); p.smoke.add(x + c * e * .4, .5, z - s * e * .4, { vx: c * e * v - s * b, vz: -s * e * v - c * b, vy: R(-.2, .9), drag: 2.4, s0: .35, s1: R(.7, 1.1), life: R(.35, .6), ry: R(0, 6), color: '#fff0dc' }); } p.rglow.add(x + s * .5, 1, z + c * .5, { s0: 1, s1: 3, life: .24, color: '#ff0a10', hold: .3 }); p.rspark.add(x - s * .2, 1, z - c * .2, { s0: .5, s1: 1.3, life: .26, color: '#ffffff', ry: yaw, rx: -PI / 2, hold: .4 }); p.rring.add(x, .07, z, { s0: .5, s1: 3.6, life: .34, color: '#ff0010', hold: .3 }); }
+  /** 變澎的一圈羊毛：360 度往外噴，飛遠再慢慢飄下來。只是特效，撿不到 */
+  woolRing(x, z) {
+    const p = this.P, n = this.n(52), a0 = R(0, 6); for (let i = 0; i < n; i++) { const a = a0 + (i + R(-.4, .4)) / n * 2 * PI, far = i % 3, v = far ? R(12, 17) : R(6, 10), s = R(.9, 1.7); p.tuft.add(x + sin(a) * 1.3, R(.7, 2.4), z + cos(a) * 1.3, { vx: sin(a) * v, vz: cos(a) * v, vy: far ? R(1, 3.2) : R(3.5, 6), g: far ? 2.1 : 3.4, drag: 2.3, s0: s * .5, s1: s, life: R(1.2, 2.1), hold: .6, pop: .12, floor: .08, rx: R(0, 6), ry: R(0, 6), wx: R(-7, 7), wy: R(-5, 5), wz: R(-7, 7) }); }
+    p.ring.add(x, .09, z, { s0: 2, s1: 15, life: .5, color: '#ffffff', k: 1.5, pop: .95, hold: .25 }); p.ring.add(x, 1.6, z, { s0: 2, s1: 9, life: .32, color: '#fff3d8', k: 1.3, pop: .95, hold: .2 }); p.glow.add(x, 1.7, z, { s0: 3, s1: 8.5, life: .2, color: '#fff3dc', k: .8, hold: .2 });
+    for (let i = this.n(14), m = i; i--;) { const a = i / m * 2 * PI; p.smoke.add(x + sin(a) * 1.4, .3, z + cos(a) * 1.4, { vx: sin(a) * 8, vz: cos(a) * 8, vy: .5, drag: 3, s0: .7, s1: 1.7, life: R(.5, .8), ry: R(0, 6), color: '#ffffff', hold: .3 }); }
+  }
+  /** 動作一開始的小特效，看狀態變化放，每個人的畫面都會有 */
+  begin(a, was) {
+    const p = this.P, s = sin(a.yaw), c = cos(a.yaw);
+    if (a.act === 'butt') { const x = a.x + s * 1.9, z = a.z + c * 1.9; p.ring.add(x, 1.1, z, { s0: .8, s1: 3.6, life: .22, color: '#ffe9b8', k: 1.6, rx: PI / 2, ry: a.yaw, pop: .9, hold: .3 }); p.ring.add(x, .08, z, { s0: .6, s1: 4.4, life: .3, color: '#ffc766', k: 1.2, pop: .9, hold: .3 }); p.glow.add(x, 1.1, z, { s0: .6, s1: 2.4, life: .14, color: '#fff0c4', k: 1.5 }); p.lines.add(a.x + s, .2, a.z + c, { life: .22, s0: 1.2, s1: 1.9, ry: a.yaw, vx: s * 7, vz: c * 7, color: '#fff0d0', k: 1.2 }); }
+    else if (a.act === 'charge') { p.ring.add(a.x, .08, a.z, { s0: .8, s1: 5, life: .35, color: '#ffd68a', k: 1.4, pop: .9, hold: .3 }); for (let i = this.n(9); i--;) p.smoke.add(a.x - s * .8 + R(-.5, .5), .25, a.z - c * .8 + R(-.5, .5), { vx: -s * R(2, 7) + R(-2, 2), vz: -c * R(2, 7) + R(-2, 2), vy: R(.3, 1.8), drag: 2.6, s0: .5, s1: R(1, 1.7), life: R(.45, .8), ry: R(0, 6), color: '#fff0dc', hold: .3 }); }
+    else if (a.act === 'down' && was === 'fly') { for (let i = 0; i < 8; i++) { const d = i * PI / 4; p.foot.add(a.x + sin(d) * .5, .06, a.z + cos(d) * .5, { vx: sin(d) * 3, vz: cos(d) * 3, drag: 3, s0: 1.4, s1: 3.2, life: .6, ry: d, color: '#ffeedd' }); } p.ring.add(a.x, .07, a.z, { s0: .5, s1: 3, life: .35, color: '#ffd9a0' }); }
+  }
   /** 天上放一朵煙火；y0 是升空起點 */
   firework(x, z, h = R(9, 14), delay = 0, onBang) {
     this.show.push({ t: -delay, x, z, h, y: .5, v: h / .75, n: pick(FW), bang: onBang, tr: 0 });
@@ -111,10 +189,11 @@ export class Fx {
     if (f) {
       for (const s of f.shots) {
         V.set(s.x, s.y, s.z);
-        if (s.kind === 'cracker') { Q.setFromEuler(E.set(this.t * 11 + s.id, s.id * 1.7, this.t * 4)); this.cr.put(M.compose(V, Q, S.setScalar(2.6))); }
-        else { Q.setFromUnitVectors(Y, V.set(s.dx, s.dy, s.dz).normalize()); const L = 1.5; V.set(s.x - s.dx * .55, s.y - s.dy * .55, s.z - s.dz * .55); this.ro.put(M.compose(V, Q, S.setScalar(L))); }
+        if (s.kind === 'cracker') { Q.setFromEuler(E.set(this.t * 27 + s.id, Math.atan2(s.dx, s.dz) + .5, 0, 'YXZ')); this.cr.put(M.compose(V, Q, S.setScalar(3.4))); this.trail.push(s.id, s.x, s.y, s.z, this.t); }   // 往前翻跟斗，一圈約 0.23 秒；轉軸斜一點，背後看也看得出在轉
+        else { Q.setFromUnitVectors(Y, V.set(s.dx, s.dy, s.dz).normalize()); Q.multiply(Q2.setFromAxisAngle(Y, this.t * 16)); V.set(s.x - s.dx * .5, s.y - s.dy * .5, s.z - s.dz * .5); this.ro.put(M.compose(V, Q, S.setScalar(1.7))); }
         // 尾跡：依時間間隔放，不受幀率影響
-        const k = s.kind + s.id; let t = (this.last.get(k) ?? .03) - dt, guard = 0; while (t <= 0 && guard++ < 3) { t += .03; const c = s.reflected ? '#ffe07a' : '#ffab52', b = guard * .3; p.glow.add(s.x - s.dx * b + R(-.05, .05), s.y - s.dy * b + R(-.05, .05), s.z - s.dz * b, { vx: -s.dx + R(-.5, .5), vy: R(-.6, .5), vz: -s.dz + R(-.5, .5), s0: s.kind === 'rocket' ? .75 : .5, s1: .15, life: .32, color: c, k: 1.4, hold: .1 }); if (s.kind === 'rocket' && random() < .55) p.smoke.add(s.x - s.dx * .8, s.y, s.z - s.dz * .8, { vy: .4, s0: .16, s1: .42, life: .5, color: '#ffdcc0', ry: R(0, 6) }); } this.last.set(k, t);
+        const k = s.kind + s.id; let t = (this.last.get(k) ?? .03) - dt, guard = 0; while (t <= 0 && guard++ < 3) { t += .03; const b = guard * .3; if (s.kind === 'cracker') { p.rstar.add(s.x + R(-.12, .12), s.y + R(-.12, .12), s.z + R(-.12, .12), { vx: R(-.8, .8), vy: R(-.8, .8), vz: R(-.8, .8), s0: .42, s1: .2, life: .32, color: pick(HOT), hold: .3, rz: R(0, 6) }); continue; }
+          const e = 1.15 + b; p.rglow.add(s.x - s.dx * e + R(-.1, .1), s.y - s.dy * e + R(-.1, .1), s.z - s.dz * e + R(-.1, .1), { vx: -s.dx * 3 + R(-.9, .9), vy: R(-.9, .9), vz: -s.dz * 3 + R(-.9, .9), s0: 1.35, s1: .5, life: .34, color: pick(HOT), hold: .35 }); if (random() < .5) p.rstar.add(s.x - s.dx * e, s.y, s.z - s.dz * e, { vx: R(-2.5, 2.5), vy: R(-1, 2.5), vz: R(-2.5, 2.5), g: 4, s0: .5, s1: .25, life: .4, color: pick(HOT), hold: .4, rz: R(0, 6) }); if (random() < .25) p.smoke.add(s.x - s.dx * (e + 1.6), s.y + .25, s.z - s.dz * (e + 1.6), { vx: R(-.6, .6), vz: R(-.6, .6), vy: R(.1, .7), s0: .3, s1: R(.6, .95), life: R(.3, .55), color: '#fff0dc', ry: R(0, 6), hold: .2 }); } this.last.set(k, t);
       }
       // 被撞飛很遠的人：火花與煙的拖尾、撞牆、落地
       for (const a of f.actors) {
@@ -123,17 +202,24 @@ export class Fx {
           const o = st || { t: 0, n: 0, wall: 0 }; if (!st) this.last.set(k, o); o.t -= dt; const ux = a.vx / sp, uz = a.vz / sp, wall = max(abs2(a.x), abs2(a.z)) > ARENA.half - .05;
           for (let g = 0; o.t <= 0 && g < 3; g++) { o.t += .022; const b = g * .33 + .3, x = a.x - ux * b, y = a.y + .8, z = a.z - uz * b; if (wall) continue; p.glow.add(x + R(-.12, .12), y + R(-.12, .12), z + R(-.12, .12), { s0: 1.5, s1: .5, life: .95, color: pick(['#ff8a3c', '#ffb052', '#ff6a30']), k: 2, hold: .5 }); if (o.n % 9 === 0) p.lines.add(a.x, a.y, a.z, { life: .28, s0: 1, s1: 1.5, ry: Math.atan2(ux, uz), follow: q => { q.x = a.x; q.y = a.y; q.z = a.z; }, color: '#ff9650', k: 1 }); if (++o.n % 5 === 0) p.smoke.add(x, y, z, { vy: .3, s0: .55, s1: .95, life: .7, ry: R(0, 6), color: '#ffd9bd', hold: .3 }); }
           if (wall && !o.wall) { o.wall = 1; for (let i = 0; i < 5; i++) p.smoke.add(a.x + R(-.5, .5), a.y + R(.3, 1.3), a.z + R(-.5, .5), { vx: -ux * R(1, 3), vz: -uz * R(1, 3), vy: R(-.3, .8), drag: 2, s0: .4, s1: 1, life: .6, ry: R(0, 6), color: '#ffd9bd' }); }
-        } else if (st) { this.last.delete(k); if (a.act === 'down') { for (let i = 0; i < 7; i++) { const d = i * .9; p.foot.add(a.x + sin(d) * .5, .06, a.z + cos(d) * .5, { vx: sin(d) * 2, vz: cos(d) * 2, drag: 3, s0: 1.4, s1: 3.2, life: .6, ry: d, color: '#ffdcc0' }); } p.ring.add(a.x, .07, a.z, { s0: .5, s1: 2.6, life: .35, color: '#ffb070', k: .9 }); } }
+        } else if (st) { this.last.delete(k); }
+      }
+      for (const a of f.actors) {
+        const o = this.st.get(a.id) || { act: a.act, ring: a.act === 'puff', air: 0 }; if (o.act !== a.act) { this.begin(a, o.act); o.act = a.act; o.ring = false; o.air = 0; } this.st.set(a.id, o); if (a.act !== 'puff') continue;
+        if (!o.ring && a.actT >= PUFF.pop) { o.ring = true; this.woolRing(a.x, a.z); }
+        if (a.actT > PUFF.leak && (o.air -= dt) <= 0) { o.air = .045; const d = a.yaw + PI + sin(this.t * 31) * .9; p.smoke.add(a.x + sin(d) * 1.1, 1.2, a.z + cos(d) * 1.1, { vx: sin(d) * 6, vz: cos(d) * 6, vy: R(-.5, 1.5), drag: 2, s0: .3, s1: 1, life: .4, ry: R(0, 6), color: '#ffffff', hold: .2 }); }
       }
       if (this.last.size > 90) this.last.clear();
       for (const w of f.wools) { V.set(w.x, .06 + abs2(sin(this.t * 2.6 + w.id)) * .1, w.z); Q.setFromAxisAngle(Y, this.t * .8 + w.id); this.wo.put(M.compose(V, Q, S.setScalar(1.35))); }
     }
-    this.cr.end(); this.ro.end(); this.wo.end(); this.warn.set(f ? f.warns : [], this.t); for (const k in p) p[k].update(dt, cam);
+    this.cr.end(); this.ro.end(); this.wo.end(); this.trail.update(cam, this.t); this.warn.set(f ? f.warns : [], this.t); for (const k in p) p[k].update(dt, cam);
   }
   /** a＝{x,z,yaw,len,width,off} 或 null */
   aim(a) { const o = this.aimM, u = o.material.uniforms; o.visible = !!a; if (!a) return; u.size.value.set(a.width, a.len); u.time.value = this.t; u.off.value = a.off ? 1 : 0; o.rotation.y = a.yaw; o.position.set(a.x + sin(a.yaw) * a.len / 2, .05, a.z + cos(a.yaw) * a.len / 2); }
   /** 腳下的圓形陰影 */
   shadows(list, wools) { this.sh.begin(); Q.identity(); for (const a of list) { const s = (a.r || 1) * max(.35, 1 - (a.y || 0) * .2); this.sh.put(M.compose(V.set(a.x, .022, a.z), Q, S.set(s, 1, s))); } if (wools) for (const w of wools) this.sh.put(M.compose(V.set(w.x, .022, w.z), Q, S.set(.75, 1, .75))); this.sh.end(); }
-  clear() { for (const k in this.P) this.P[k].clear(); this.show.length = 0; this.last.clear(); this.shake = 0; this.warn.set([], 0); this.aim(null); }
+  clear() { for (const k in this.P) this.P[k].clear(); this.show.length = 0; this.last.clear(); this.st.clear(); this.trail.clear(); this.shake = 0; this.warn.set([], 0); this.aim(null); }
 }
 const abs2 = Math.abs;
+/** 變澎的時間點（actT 秒）：縮到 pop 時砰地脹開，leak 開始漏氣，到 NIAN.puff.time 縮回原狀 */
+export const PUFF = { pop: .1, leak: NIAN.puff.time - .3 };

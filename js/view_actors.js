@@ -2,8 +2,9 @@
 // 人物四個模型的靜止姿勢各不相同，所以姿勢用「四肢要指的方向」描述，由靜止方向換算旋轉，四個人就能共用同一套動作。
 import * as T from 'three';
 import * as SK from 'three/addons/utils/SkeletonUtils.js';
-import { get, MAT, SKINS, one } from './view_assets.js';
-import { KNOCK } from './config.js';
+import { get, MAT, SKINS } from './view_assets.js';
+import { prop, PUFF } from './fx.js';
+import { KNOCK, NIAN, HUMAN } from './config.js';
 
 const { sin, cos, PI, min, max, abs } = Math, clamp = (v, a = 0, b = 1) => min(b, max(a, v)), ease = t => t * t * (3 - 2 * t);
 const qa = new T.Quaternion(), qb = new T.Quaternion(), eu = new T.Euler();
@@ -28,8 +29,8 @@ export class Human {
     this.legOff = abs(B.upperLegL.position.y); this.soft = Object.values(B).filter(o => o.userData.phys && !/^(rk|mt|bomb)/.test(o.name)).map(o => ({ o, q: o.quaternion.clone(), k: /^cape/.test(o.name) ? .55 : .3 }));
     this.t = Math.random() * 9; this.ph = 0; this.sp = 0; this.lean = [0, 0, 0]; this.lw = [0, 0, 0]; this.head = [0, 0, 0]; this.hw = [0, 0, 0]; this.lift = 0; this.tilt = 0; this.first = true;
     // 手上臨時拿的道具
-    this.hold = {}; for (const n of ['cracker', 'rocket']) { const m = new T.Mesh(one(n), MAT.prop); m.visible = false; m.castShadow = false; this.hold[n] = m; B.handR.add(m); }
-    this.hold.cracker.scale.setScalar(1.5); this.hold.cracker.position.set(0, 0, .03); this.hold.rocket.scale.setScalar(1.5); this.height = HUMAN_H;
+    this.hold = {}; for (const n of ['cracker', 'rocket']) { const q = prop(n), m = new T.Mesh(q.geo, q.mat); m.visible = false; m.castShadow = false; this.hold[n] = m; (n === 'rocket' ? this.pivot : B.handR).add(m); }
+    this.hold.cracker.scale.setScalar(2.6); this.hold.cracker.position.set(0, .1, .05); this.hold.rocket.scale.setScalar(1.3); this.hold.rocket.rotation.x = PI / 2; this.hold.rocket.position.set(-.05, .92, .62); this.height = HUMAN_H;   // 沖天炮很粗，雙手抱著、頭朝前
   }
   w(n, x, y, z) { this.want[n].set(x, y, z).normalize(); }
   arms(lu, ll, ru, rl) { this.w('upperArmL', ...lu); this.w('lowerArmL', ...ll); this.w('handL', ...ll); this.w('upperArmR', ...ru); this.w('lowerArmR', ...rl); this.w('handR', ...rl); }
@@ -46,7 +47,7 @@ export class Human {
     L[0] = .2 * run + br; L[1] = -s * .16 * run; H[0] = -.12 * run - br; H[1] = s * .1 * run + (1 - run) * sin(t * .7) * .18; lift = abs(cos(p)) * .06 * run;
     let hc = false, hr = false;
     if (act === 'dash') { L[0] = .62; H[0] = -.45; this.arms([.5, -.35, -1], [.35, -.1, -1], [-.5, -.35, -1], [-.35, -.1, -1]); this.leg('L', .95, .5); this.leg('R', -.95, .55); rate = 34; lift = .06; }
-    else if (act === 'throw') { const k = clamp(T0 / .35), f = ease(clamp((k - .28) / .4)); hc = k < .5; L[1] = -.55 + 1.15 * f; L[0] += -.18 + .42 * f; this.arms([.5, -.1, .9 - f], [.25, .15, .9 - f * .7], [-.55, .55 - .5 * f, -.7 + 1.6 * f], [-.15, 1 - 1.15 * f, -.5 + 1.5 * f]); rate = 34; }
+    else if (act === 'throw') { const k = clamp(T0 / HUMAN.throw.time), f = ease(clamp((k - .28) / .4)); hc = k < .2; L[1] = -.55 + 1.15 * f; L[0] += -.18 + .42 * f; this.arms([.5, -.1, .9 - f], [.25, .15, .9 - f * .7], [-.55, .55 - .5 * f, -.7 + 1.6 * f], [-.15, 1 - 1.15 * f, -.5 + 1.5 * f]); rate = 34; }
     else if (act === 'rocket_warn' || act === 'rocket') { const fire = act === 'rocket'; hr = !fire; L[0] = fire ? -.22 : .12; this.arms([.2, -.35, 1], [-.35, .15, 1], [-.35, -.3, 1], [.1, .12, 1]); if (run < .3) { this.leg('L', .55, .65, .14); this.leg('R', -.35, .35, .14); } rate = 28; H[0] = fire ? .1 : -.05; }
     else if (act === 'fly') { const w = t * 17; tilt = -min(1.45, T0 * 3.2); L[0] = -.3; this.arms([1, .3 + .5 * sin(w), .3], [.8, .8 * cos(w), .4], [-1, .3 + .5 * cos(w), .3], [-.8, .8 * sin(w), .4]); this.leg('L', .7 + .4 * sin(w), .7, .25); this.leg('R', .7 + .4 * cos(w), .7, .25); H[0] = .3; ground = false; rate = 26; }
     else if (act === 'down') { const up = ease(clamp((T0 - .78) / .42)); tilt = -PI / 2 * (1 - up); ground = up > .5; const w = sin(t * 9) * .08 * (1 - up); this.arms([1, -.35 - up, .1 + w], [.9, -.4 - up * .5, .1], [-1, -.35 - up, .1 - w], [-.9, -.4 - up * .5, .1]); const c = sin(up * PI); this.leg('L', .18 + 1.1 * c, .25 + 1.7 * c, .22); this.leg('R', .1 + .9 * c, .15 + 1.6 * c, .22); L[0] = .9 * c; H[1] = sin(t * 5) * .3 * (1 - up); rate = 22; }
@@ -72,33 +73,63 @@ export class Human {
 }
 
 /* ---------- 年獸羊 ---------- */
+/** 變澎時毛球的中心（模型座標，會再乘 NIAN_SCALE）與半徑 */
+const BALL = { y: 1.5, z: .02, r: 1.36 };
+/** 每個頂點要不要跟著變成毛球：頭、腿、尾巴上的毛不要 */
+function ballWeight(geo, bones) {
+  if (geo.attributes.ball) return; const out = bones.map(b => { for (let o = b; o?.isBone; o = o.parent) if (/^(head|frontUpper|backUpper|tail)/.test(o.name)) return 1; return 0; }), I = geo.attributes.skinIndex, W = geo.attributes.skinWeight, a = new Float32Array(I.count);
+  for (let i = 0; i < I.count; i++) { let k = 1; for (let j = 0; j < 4; j++) k -= W.getComponent(i, j) * out[I.getComponent(i, j)]; a[i] = max(0, k); } geo.setAttribute('ball', new T.BufferAttribute(a, 1));
+}
+/** 讓毛的頂點往一顆大球推：u 是 0～1.4 的膨脹程度，c 是球心高度，shake 是表面抖動 */
+function balloon(mat, U) {
+  mat.onBeforeCompile = s => {
+    Object.assign(s.uniforms, U); s.vertexShader = 'attribute float ball;uniform float uPuff,uTime;uniform vec3 uBall;\n' + s.vertexShader.replace('#include <project_vertex>', `if(uPuff>.001){vec3 q=(position-vec3(0.,.77,0.))/vec3(.44,.5,.6);float l=clamp(length(q),.72,1.2);vec3 n=normalize(q);
+float b=1.+(l-1.)*.42+.05*sin(n.x*7.+1.)*sin(n.y*8.)*sin(n.z*7.+2.)+.025*sin(n.y*9.+n.x*6.+uTime*34.);vec3 g=uBall+n*${BALL.r.toFixed(2)}*b*max(1.,uPuff);transformed=mix(transformed,g,min(1.,uPuff)*ball);${mat.isMeshDepthMaterial ? '' : 'vNormal=normalize(mix(vNormal,normalMatrix*n,.55*min(1.,uPuff)*ball));'}}
+#include <project_vertex>`);
+  }; mat.customProgramCacheKey = () => 'balloon'; return mat;
+}
 const D2R = PI / 180, NB = ['spine', 'chest', 'neck', 'head', 'jaw', 'frontUpperL', 'frontLowerL', 'frontUpperR', 'frontLowerR', 'backUpperL', 'backLowerL', 'backFootL', 'backUpperR', 'backLowerR', 'backFootR', 'tail_0', 'tail_1', 'tail_2', 'earL_0', 'earR_0'];
+/** 變澎時要一起搬到球面上的骨頭 */
+const PUFFED = ['hips', 'neck', 'head', 'frontUpperL', 'frontUpperR', 'backUpperL', 'backUpperR', 'tail_0'];
+/** 變澎的膨脹程度：先不動（身體在縮）、砰地脹過頭、彈幾下穩住、最後噗噗漏氣 */
+function puffAt(t) {
+  if (t < PUFF.pop) return 0; const x = t - PUFF.pop; if (t < PUFF.leak) return 1 - Math.exp(-6 * x) * cos(x * 23) + sin(t * 33) * .012;
+  const u = clamp((t - PUFF.leak) / (NIAN.puff.time - PUFF.leak)); return max(0, (1 - u ** 1.4) * (1 + .13 * sin(u * 34)));
+}
 export class Nian {
   constructor() {
-    this.kind = 'nian'; this.wool = MAT.wool.clone(); this.wool.nmap = MAT.wool.nmap; this.wool.emissive = new T.Color('#ff9a30'); this.wool.emissiveIntensity = 0;
+    this.kind = 'nian'; this.wool = MAT.wool.clone(); this.wool.nmap = MAT.wool.nmap; this.wool.emissive = new T.Color('#ffe2b8'); this.wool.emissiveIntensity = 0; this.U = { uPuff: { value: 0 }, uTime: { value: 0 }, uBall: { value: new T.Vector3(0, BALL.y, BALL.z) } }; balloon(this.wool, this.U);
     Object.assign(this, body('nian_sheep', k => k === 'wool' ? this.wool : MAT.horn)); this.group = new T.Group(); this.pivot = new T.Group(); this.group.add(this.pivot); this.pivot.add(this.root); this.pivot.scale.setScalar(NIAN_SCALE);
-    this.t = Math.random() * 9; this.ph = 0; this.sp = 0; this.cur = {}; for (const n of NB) this.cur[n] = [0, 0, 0]; this.pit = 0; this.lift = 0; this.puff = 0; this.roll = 0; this.hip0 = this.bones.hips.position.clone(); this.height = 2.35; this.hitT = 0;
+    this.t = Math.random() * 9; this.ph = 0; this.sp = 0; this.cur = {}; for (const n of NB) this.cur[n] = [0, 0, 0]; this.pit = 0; this.lift = 0; this.puff = 0; this.roll = 0; this.height = 2.35; this.hitT = 0; this.back = 0; this.sq = 0; this.sv = 0; this.was = '';
+    this.p0 = {}; for (const n of PUFFED) this.p0[n] = this.bones[n].position.clone(); this.cz = this.p0.hips.z + this.bones.spine.position.z + this.bones.chest.position.z; for (const m of this.meshes) if (m.material === this.wool) { ballWeight(m.geometry, this.skeleton.bones); m.customDepthMaterial = balloon(new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }), this.U); }
   }
   hit() { this.hitT = .45; }
   update(dt, a, mood) {
     this.t += dt; const t = this.t, act = mood || a.act || 'idle', T0 = a.actT || 0, W = {}, S = (n, x, y = 0, z = 0) => W[n] = [x, y, z]; let sp = Math.hypot(a.vx || 0, a.vz || 0); if (mood) sp = 0; this.sp += (min(sp, 9) - this.sp) * min(1, dt * 12);
-    const run = clamp(this.sp / 2.5), p = (this.ph += dt * (this.sp * 1.75 + run * 3)), s = sin(p), s2 = sin(p + .55), c = cos(p), br = sin(t * 2) * 2; let pit = 0, lift = 0, puff = 0, roll = 0, rate = 18;
+    const run = clamp(this.sp / 2.5), p = (this.ph += dt * (this.sp * 1.75 + run * 3)), s = sin(p), s2 = sin(p + .55), c = cos(p), br = sin(t * 2) * 2; let pit = 0, lift = 0, puff = 0, roll = 0, rate = 18, push = 0, wag = 0; if (this.was !== act) { if (this.was === 'puff') this.sv = -7; this.was = act; }
     S('spine', br * .4 + run * 4 * c); S('chest', run * -4 * c); S('neck', br + run * (6 + 7 * s)); S('head', -br - run * (5 + 6 * s), (1 - run) * sin(t * .8) * 14); S('jaw', 4 + run * 7 + br); S('tail_0', run * 18 + sin(t * 3) * 6, 0, sin(t * 4) * 10); S('tail_1', 0, 0, sin(t * 4 - .6) * 10); S('tail_2', 0, 0, sin(t * 4 - 1.2) * 12); S('earL_0', 0, 8 + 8 * sin(t * 2.3), 0); S('earR_0', 0, -8 - 8 * sin(t * 2.3), 0);
     S('frontUpperL', run * (-6 - 46 * s)); S('frontLowerL', run * (12 + 34 * max(0, c))); S('frontUpperR', run * (-6 - 46 * s2)); S('frontLowerR', run * (12 + 34 * max(0, cos(p + .55)))); S('backUpperL', run * (6 + 40 * s)); S('backLowerL', run * (8 - 26 * max(0, c))); S('backFootL', run * (8 + 14 * max(0, c))); S('backUpperR', run * (6 + 40 * s2)); S('backLowerR', run * (8 - 26 * max(0, c))); S('backFootR', run * (8 + 14 * max(0, c))); lift = run * (.05 + .1 * max(0, -c)); pit = run * .1 * s;
-    if (act === 'charge_warn') { const k = clamp(T0 / .3), sh = sin(t * 46) * 1.6, paw = max(0, sin(t * 15)); S('neck', 40 * k + sh); S('head', 2); S('jaw', 14); S('chest', 8); S('frontUpperL', -26 - 24 * paw); S('frontLowerL', 14 + 40 * paw); S('frontUpperR', 10); S('backUpperL', 24); S('backLowerL', -12); S('backUpperR', 18); S('backLowerR', -8); pit = -.05; lift = .0; S('tail_0', -24); }
+    if (act === 'charge_warn') { const k = clamp(T0 / .2), sh = sin(t * 46) * .8, paw = max(0, sin(t * 19)); S('neck', 20 * k + sh); S('head', 2); S('jaw', 10); S('chest', 4); S('frontUpperL', -13 - 12 * paw); S('frontLowerL', 7 + 20 * paw); S('frontUpperR', 5); S('backUpperL', 12); S('backLowerL', -6); S('backUpperR', 9); S('backLowerR', -4); pit = -.025; lift = .0; S('tail_0', -12); }
     else if (act === 'charge') { S('neck', 38 + 5 * s); S('head', 4); S('jaw', 10); rate = 30; pit = .06; lift += .04; }
-    else if (act === 'butt_warn') { const k = clamp(T0 / .3); S('neck', 34 * k); S('chest', 10 * k); S('head', 12 * k); S('frontUpperL', 18 * k); S('frontUpperR', 18 * k); S('backUpperL', 20 * k); S('backUpperR', 20 * k); pit = .1 * k; rate = 28; }
-    else if (act === 'butt') { const k = clamp(T0 / .25); S('neck', -26 + 14 * k); S('head', -22); S('jaw', 26); S('chest', -10); S('frontUpperL', -34 + 26 * k); S('frontUpperR', -30 + 26 * k); S('backUpperL', 14); S('backUpperR', 14); pit = -.3 * sin(PI * clamp(.25 + k * .75)); lift = .06; rate = 40; }
-    else if (act === 'puff') { puff = 1 + sin(t * 26) * .05; S('neck', -12); S('head', -14 + sin(t * 20) * 3); S('jaw', 32); const w = 8; S('frontUpperL', -w, 0, 8); S('frontUpperR', -w, 0, -8); S('backUpperL', w, 0, 8); S('backUpperR', w, 0, -8); }
+    else if (act === 'butt_warn') { const k = ease(clamp(T0 / (NIAN.butt.warn * .8))); S('neck', 40 * k); S('chest', 12 * k); S('head', 16 * k); S('frontUpperL', 20 * k); S('frontUpperR', 20 * k); S('backUpperL', 26 * k); S('backUpperR', 26 * k); pit = .14 * k; push = -.28 * k; rate = 60; }
+    else if (act === 'butt') { const k = clamp(T0 / (NIAN.butt.total - NIAN.butt.warn)); push = .95 * (k < .3 ? 1 : 1 - ease((k - .3) / .7)); S('neck', -34 + 20 * k); S('head', -22); S('jaw', 26); S('chest', -10); S('frontUpperL', -34 + 26 * k); S('frontUpperR', -30 + 26 * k); S('backUpperL', 14); S('backUpperR', 14); pit = -.42 * sin(PI * clamp(.3 + k * .7)); lift = .1 * (1 - k); rate = 75; }
+    else if (act === 'puff') { // 整隻脹成毛球：頭、腿、尾巴被推到球面上，四隻腳張開亂踢；漏氣時左右亂甩
+      puff = puffAt(T0); const o = min(1, puff), j = sin(t * 24) * 9; if (T0 < PUFF.pop) { this.sq = -.38 * sin(PI / 2 * T0 / PUFF.pop); this.tight = true; } else if (this.tight) { this.tight = false; this.sq = 0; this.sv = 5; } if (T0 > PUFF.leak) wag = sin(T0 * 44) * .2;
+      S('spine', 0); S('chest', 0); S('neck', -8 * o); S('head', -6 + sin(t * 20) * 4, 0, sin(t * 15) * 5); S('jaw', 34); S('frontUpperL', -34 * o + j, 0, 48 * o); S('frontUpperR', -34 * o - j, 0, -48 * o); S('backUpperL', 34 * o - j, 0, 48 * o); S('backUpperR', 34 * o + j, 0, -48 * o); S('backLowerL', 0); S('backLowerR', 0); S('tail_0', 0, 0, sin(t * 26) * 24); rate = 40; }
     else if (act === 'dead') { roll = PI / 2 * (T0 ? ease(clamp(T0 / .45)) : 1); S('neck', -6); S('head', 6, 0, 8); S('jaw', 26); S('frontUpperL', -30 + sin(t * 3) * 3); S('frontUpperR', -16); S('backUpperL', 26); S('backUpperR', 14); S('tail_0', 10); lift = 0; pit = 0; }
     else if (act === 'cheer') { const j = abs(sin(t * 4.4)); lift = j * .3; pit = -.3 * j; S('neck', -14); S('head', -12 + sin(t * 9) * 6); S('jaw', 30); S('frontUpperL', -36 * j); S('frontUpperR', -30 * j); S('backUpperL', 16 * j); S('backUpperR', 16 * j); }
     else if (act === 'sad') { S('neck', 30); S('head', 14, sin(t * 1.5) * 12); }
     if (this.hitT > 0) { this.hitT -= dt; const k = this.hitT / .45; S('head', -26 * k, sin(t * 40) * 18 * k); S('neck', -14 * k); pit -= .14 * k; }
     const k = 1 - Math.exp(-rate * dt); for (const n of NB) { const q = this.cur[n], w = W[n] || [0, 0, 0], b = this.bones[n]; for (let i = 0; i < 3; i++) q[i] += (w[i] - q[i]) * k; b?.rotation.set(q[0] * D2R, q[1] * D2R, q[2] * D2R); }
-    this.pit += (pit - this.pit) * k; this.lift += (lift - this.lift) * k; this.roll += (roll - this.roll) * (1 - Math.exp(-10 * dt)); this.puff += (puff - this.puff) * (1 - Math.exp(-14 * dt));
-    // 變澎：身體骨頭放大、腿和頭縮回原大小，再把身體抬高讓腳仍踩地
-    const f = 1 + .48 * this.puff, B = this.bones; B.hips.scale.setScalar(f); for (const n of ['backUpperL', 'backUpperR', 'tail_0', 'neck', 'frontUpperL', 'frontUpperR']) B[n].scale.setScalar(1 / f); B.hips.position.set(this.hip0.x, this.hip0.y + (f - 1) * .17 + this.lift, this.hip0.z * f); B.hips.rotation.x = this.pit;
-    this.wool.emissiveIntensity = this.puff * (.42 + .16 * sin(t * 22)) + max(0, this.hitT) * .9; this.pivot.rotation.z = this.roll; this.pivot.position.set(this.roll * .55, this.roll / (PI / 2) * .5, 0);
+    this.pit += (pit - this.pit) * k; this.lift += (lift - this.lift) * k; this.roll += (roll - this.roll) * (1 - Math.exp(-10 * dt)); if (act === 'puff') this.puff = puff; else this.puff *= Math.exp(-16 * dt);
+    // 彈簧：縮放的餘震（脹開、漏完氣之後抖幾下）
+    for (let h = dt; h > 0; h -= .012) { const q = min(h, .012); this.sv += (-this.sq * 520 - this.sv * 13) * q; if (act !== 'puff' || T0 >= PUFF.pop) this.sq += this.sv * q; else this.sv = 0; }
+    const f = this.puff, o = min(1, f), B = this.bones, P0 = this.p0, r = BALL.r * max(1, f), on = (n, x, y, z, s) => { const v = B[n].position.copy(P0[n]); if (o > .001) v.set(v.x + (x - v.x) * o, v.y + (y - v.y) * o, v.z + (z - v.z) * o); B[n].scale.setScalar(1 + (s - 1) * o); };
+    // 骨頭座標是相對父骨頭的，先算出球面上的位置再扣掉
+    const cy = BALL.y + r - BALL.r, hy = P0.hips.y + (cy - P0.hips.y) * o; this.U.uPuff.value = f < .001 ? 0 : f; this.U.uTime.value = t; this.U.uBall.value.y = cy; B.hips.position.set(P0.hips.x, hy + this.lift, P0.hips.z); B.hips.rotation.x = this.pit;
+    const hz = P0.hips.z, cz = this.cz;
+    on('neck', 0, r * .3, r * .72 - cz, 1.15); on('head', 0, r * .08, r * .2, 1.42); for (const [s, k] of [['L', 1], ['R', -1]]) { on('frontUpper' + s, k * r * .55, -r * .66, r * .42 - cz, 1.25); on('backUpper' + s, k * r * .55, -r * .66, -r * .42 - hz, 1.25); } on('tail_0', 0, r * .25, -r * .9 - hz, 1.8);
+    this.wool.emissiveIntensity = o * .2 + max(0, this.hitT) * .9; this.back += (push - this.back) * k; const w = 1 - this.sq * .5, g = NIAN_SCALE; this.pivot.scale.set(g * w, g * (1 + this.sq), g * w); this.pivot.rotation.set(0, wag, this.roll + wag * .8); this.pivot.position.set(this.roll * .55, this.roll / (PI / 2) * .5, this.back);
   }
-  dispose() { this.skeleton.dispose(); this.wool.dispose(); }
+  dispose() { this.skeleton.dispose(); this.wool.dispose(); for (const m of this.meshes) m.customDepthMaterial?.dispose(); }
 }

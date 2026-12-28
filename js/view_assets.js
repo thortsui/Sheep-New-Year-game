@@ -18,13 +18,40 @@ function materials() {
   MAT.stone = S({ roughness: .92 }, 'stone', 'stonec', .38); MAT.wood = S({ roughness: .78 }, 'wood', 'woodc', .6); MAT.paint = S({ roughness: .65 }, 'clay', null, .4);
   MAT.paper = S({ roughness: .9 }, 'paper', null, .4); MAT.cloth = S({ roughness: .95 }, 'cloth', null, .6); MAT.gloss = S({ roughness: .35 }, 'clay', null, .25);
   MAT.gold = S({ roughness: .38, metalness: .25, emissive: '#5a3208', emissiveIntensity: .5 }, 'clay', null, .3);
-  MAT.glow = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(1.5, 1.15, .8) }); MAT.lamp = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(2.2, 1.25, .95) });
+  MAT.glow = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(1.5, 1.15, .8) }); MAT.lamp = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(1.9, 1.25, .7) });
   MAT.body = S({ roughness: .8 }, 'cloth', null, .55); MAT.wool = S({ roughness: .95 }, 'knit', null, .8); MAT.horn = S({ roughness: .7 }, 'fur', null, .5); MAT.prop = S({ roughness: .7 }, 'paper', null, .35);
   MAT.puff = new T.MeshLambertMaterial({ vertexColors: true, emissive: '#5a2f1c', emissiveIntensity: .6 }); MAT.fx = new T.MeshBasicMaterial({ vertexColors: true });
 }
 /** 低畫質時拿掉法線貼圖 */
 export function setDetail(on) { for (const m of [...Object.values(MAT), ...faceMats]) if (m.nmap) { const v = on ? m.nmap : null; if (m.normalMap !== v) { m.normalMap = v; m.needsUpdate = true; } } }
 const faceMats = [];
+
+/* 換色：大紅只留給鞭炮，其他模型的紅色頂點載入時換掉。模型檔不動，lite 與完整版、重建腳本都不受影響。
+   每條規則 [色相起, 色相迄, 最低飽和, 新色相, 飽和倍率, 明度倍率]，角度制、紅色跨 0 所以起點用負數；依序比對，中了就停。
+   RED 的鍵是「模型」或「模型/材質」，沒列到的用 '*'；null＝不換 */
+const red = (h, s = 1, v = 1) => [-40, 21, .38, h, s, v], WOOD = [[-40, 32, .38, 35, .75, 1.12]], TAN = [[-40, 32, .3, 38, .5, 1.15]], AMBER = [red(37, 1, 1.08)];
+const RED = {
+  '*': WOOD, cracker: [[-40, 21, .38, -3, 1.3, 1.18]], cracker_string: [[-40, 21, .38, -3, 1.3, 1.25]],
+  // 人物：少年橘色滾邊、煙火師藍綠上衣、舞獅武師橘背心、蜂炮金黃安全帽；臉和皮膚不動
+  'hero_class_rocket_1/face': null, 'people_villager_firework/face': null, 'hero_class_lion_2/face': null, 'newyear_tw_beehiveman/face': null,
+  hero_class_rocket_1: [red(30)], people_villager_firework: [red(190, .85, .95)], hero_class_lion_2: [red(28, 1.15, 1.45)], newyear_tw_beehiveman: [red(43, .95, 1.1)],
+  nian_sheep: [red(29, 1.05, 1.15)], wool_ball: AMBER, firework_box: [[-40, -9, .3, 36, 1.2, 1.1], red(186, .8, .95)], rocket: AMBER, fx_confetti: AMBER,
+  // 四合院：牆裙土灰、門窗柱子木色、燈籠金橘、春聯和福字金底深字、花盆藍綠
+  'he_wall/stone': TAN, 'he_door/stone': TAN, 'he_screen/stone': TAN, 'he_win_glaze/stone': TAN,
+  'couplets/paper': [red(42, .82, 1.5), [21, 65, .3, 25, .8, .22]], 'fu_sign/cloth': [red(42, .82, 1.4)], 'fu_sign/gold': [[0, 65, .2, 25, .8, .22]],
+  lantern_round: [red(29, 1.15, 1.1)], lantern_palace: AMBER, 'censer/paint': [red(186, .7, .9)], 'kumquat/gloss': [red(31, 1, 1.05)],
+};
+const s2l = v => v < .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, l2s = v => v < .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055;
+function recolor(name, geos) {
+  for (const k in geos) {
+    const id = name + '/' + k, rules = id in RED ? RED[id] : name in RED ? RED[name] : RED['*'], c = geos[k].attributes.color.array; if (!rules) continue;
+    for (let i = 0; i < c.length; i += 3) {
+      const r = l2s(c[i]), g = l2s(c[i + 1]), b = l2s(c[i + 2]), x = Math.max(r, g, b), d = x - Math.min(r, g, b); if (d < .02) continue;
+      let h = 60 * (x === r ? (g - b) / d : x === g ? 2 + (b - r) / d : 4 + (r - g) / d); if (h > 180) h -= 360; const s = d / x, q = rules.find(q => h >= q[0] && h < q[1] && s >= q[2]); if (!q) continue;
+      const S = Math.min(1, s * q[4]), V = Math.min(1, x * q[5]); for (let j = 0; j < 3; j++) { const t = ((q[3] + 360) / 60 + [5, 3, 1][j]) % 6; c[i + j] = s2l(V - V * S * Math.max(0, Math.min(t, 4 - t, 1))); }
+    }
+  }
+}
 
 const F32 = (a, n) => { const o = new Float32Array(a.count * n); for (let i = 0; i < a.count; i++) for (let k = 0; k < n; k++) o[i * n + k] = a.getComponent(i, k); return new T.BufferAttribute(o, n); };
 /** 同材質名稱的幾何合成一塊，屬性型別統一 */
@@ -47,7 +74,7 @@ export async function loadAll(onProgress = () => { }) {
   const names = [...LITE.map(n => ['assets/models/lite/', n]), ...MAP.map(n => ['assets/models/map/', n])], tn = ['stone', 'stonec', 'wood', 'woodc', 'clay', 'cloth', 'fur', 'knit', 'paper']; let done = 0; const total = names.length + tn.length, tick = () => onProgress(++done / total);
   await Promise.all([
     ...tn.map(async n => { const t = await tl.loadAsync(url('assets/models/lite/tex/' + n + '.webp')); t.wrapS = t.wrapT = T.RepeatWrapping; t.flipY = false; if (/c$/.test(n) && n !== 'c') t.colorSpace = T.SRGBColorSpace; TEX[n] = t; tick(); }),
-    ...names.map(async ([d, n]) => { lib.set(n, collect(await gl.loadAsync(url(d + n + '.glb')))); tick(); })]);
+    ...names.map(async ([d, n]) => { const L = collect(await gl.loadAsync(url(d + n + '.glb'))); recolor(n, L.geos); lib.set(n, L); tick(); })]);
   draco.dispose(); materials();
   for (const s of SKINS) { const L = lib.get(s), m = new T.MeshStandardMaterial({ vertexColors: true, roughness: .75, map: L.face?.map || null }); L.faceMat = m; faceMats.push(m); }
 }

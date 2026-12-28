@@ -13,8 +13,8 @@ const LEVELS = [{ dpr: .75, shadow: 0, detail: false }, { dpr: 1, shadow: 0, det
 export class View {
   constructor(canvas) {
     this.canvas = canvas; this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); this.r.toneMapping = T.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.12; this.r.shadowMap.type = T.PCFShadowMap; this.r.shadowMap.enabled = true; this.r.info.autoReset = false;
-    const s = this.scene = new T.Scene(); s.fog = new T.Fog('#6e2a20', 28, 100); s.background = new T.Color('#3a1218'); this.cam = new T.PerspectiveCamera(56, 1, .15, 240);
-    s.add(new T.HemisphereLight('#ffcfa6', '#a4543a', 1.75)); const d = this.sun = new T.DirectionalLight('#ffd9ae', 2.5); d.position.set(-5, 11, 6); d.shadow.mapSize.set(1024, 1024); const c = d.shadow.camera; c.left = c.bottom = -11; c.right = c.top = 11; c.near = 1; c.far = 34; d.shadow.normalBias = .03; d.shadow.bias = -.0006; s.add(d, d.target);
+    const s = this.scene = new T.Scene(); s.fog = new T.Fog('#5c4a44', 28, 100); s.background = new T.Color('#1c2230'); this.cam = new T.PerspectiveCamera(56, 1, .15, 240);
+    s.add(new T.HemisphereLight('#ffe4c8', '#94806a', 1.7)); const d = this.sun = new T.DirectionalLight('#ffe3bd', 2.5); d.position.set(-5, 11, 6); d.shadow.mapSize.set(1024, 1024); const c = d.shadow.camera; c.left = c.bottom = -11; c.right = c.top = 11; c.near = 1; c.far = 34; d.shadow.normalBias = .03; d.shadow.bias = -.0006; s.add(d, d.target);
     this.actors = new Map(); this.camYaw = 0; this.camPos = new T.Vector3(0, 6, 12); this.look = new T.Vector3(0, 1, 0); this.dist = 5; this.snap = true; this.level = 2; this.lock = false; this.ms = 16.7; this.n = 0; this.sum = 0; this.good = 0; this.cap = 3; this.orbit = 0; this.mode = 'menu'; this.follow = null; this.v = new T.Vector3(); this.fr = new T.Frustum(); this.pm = new T.Matrix4(); this.sp = new T.Sphere(new T.Vector3(), 2.6);
     canvas.addEventListener('webglcontextlost', e => e.preventDefault()); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200));
   }
@@ -44,16 +44,18 @@ export class View {
   /** 遊戲中：frame＝session.frame()，me＝跟誰，mood＝結算表情(id) */
   update(dt, frame, { me, skinOf, mood, mode }) {
     const L = frame ? frame.actors : []; this.sync(L, skinOf); const sh = [];
-    for (const a of L) { const o = this.actors.get(a.id); o.a = a; o.group.position.set(a.x, a.y, a.z); o.yaw += wrap(a.yaw - o.yaw) * (1 - Math.exp(-18 * dt)); o.group.rotation.y = o.yaw; o.update(dt, a, mood?.(a)); sh.push({ x: a.x, y: a.y, z: a.z, r: a.role === 'nian' ? 2.5 + (o.puff || 0) : 1.15 }); }
+    for (const a of L) { const o = this.actors.get(a.id); o.a = a; o.group.position.set(a.x, a.y, a.z); o.yaw += wrap(a.yaw - o.yaw) * (1 - Math.exp(-18 * dt)); o.group.rotation.y = o.yaw; o.update(dt, a, mood?.(a)); sh.push({ x: a.x, y: a.y, z: a.z, r: a.role === 'nian' ? 2.5 + (o.puff || 0) * 2.6 : 1.15 }); }
     this.fx.update(dt, this.cam, frame); this.fx.shadows(sh, frame?.wools);
     if (mode === 'follow' && this.actors.has(me)) this.chase(dt, this.actors.get(me)); else this.circle(dt, mode, me);
-    this.cam.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); for (const o of this.actors.values()) { this.sp.center.copy(o.group.position); this.sp.center.y += 1; o.group.visible = this.fr.intersectsSphere(this.sp); }
+    this.cam.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); for (const o of this.actors.values()) { this.sp.center.copy(o.group.position); this.sp.center.y += 1 + (o.puff || 0); this.sp.radius = 2.6 + (o.puff || 0) * 1.2; o.group.visible = this.fr.intersectsSphere(this.sp); }
   }
   /** 背後鏡頭：往移動方向平順轉；正對鏡頭跑回來時不亂轉 */
   chase(dt, o) {
     const a = o.a, p = o.group.position, nian = a.role === 'nian', free = !['fly', 'down'].includes(a.act), d = wrap(a.yaw - this.camYaw), sp = hypot(a.vx, a.vz);
     if (this.snap) this.camYaw = a.yaw; else if (free && !this.hold && (sp > .4 || a.act === 'charge_warn' || a.act === 'charge')) this.camYaw = wrap(this.camYaw + sin(d) * (abs(d) > 2.6 ? .35 : 1) * dt * 2.1);
-    const D = (nian ? 6.6 : 5.4) * (this.tall ? 1.22 : 1), H = (nian ? 4.1 : 3.3) * (this.tall ? 1.25 : 1), eye = (nian ? 1.25 : .95) - (this.tall ? .3 : 0), sx = sin(this.camYaw), cz = cos(this.camYaw), lim = ARENA.half - .15;
+    // 變澎時鏡頭退後、抬高，毛球才不會擋住整個畫面
+    this.fat = this.snap ? 0 : (this.fat || 0) + ((a.act === 'puff' && a.actT < 1.3 ? 1 : 0) - (this.fat || 0)) * (1 - Math.exp(-(a.act === 'puff' ? 18 : 4) * dt)); const fat = this.fat;
+    const D = (nian ? 6.6 : 5.4) * (this.tall ? 1.22 : 1) * (1 + fat * .5), H = (nian ? 4.1 : 3.3) * (this.tall ? 1.25 : 1) + fat * 2.4, eye = (nian ? 1.25 : .95) - (this.tall ? .3 : 0), sx = sin(this.camYaw), cz = cos(this.camYaw), lim = ARENA.half - .15;
     // 被撞飛很遠時鏡頭拉高、稍微退後，方向不轉，才看得到飛多遠又不會暈
     const far = a.act === 'fly' && sp > 12; this.air = this.snap ? 0 : (this.air || 0) + ((far ? 1 : 0) - (this.air || 0)) * (1 - Math.exp(-(far ? 5 : 2.5) * dt)); const air = this.air;
     // 靠近院牆時先縮短、抬高；還不夠就退到牆外，並把擋住的那面房屋藏起來（hideWalls）

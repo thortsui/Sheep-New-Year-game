@@ -194,7 +194,7 @@ export class Sim {
           } else { const hit = s.actors.find(a => a.role === 'human' && a.act !== 'fly' && a.act !== 'down' && hyp(a.x - p.x, a.z - p.z) <= HUMAN.r + R.r + .1); if (hit || wall || q.gone >= q.range) { this.boom(q, p, R.boom); done = true; } }
         }
       } else {
-        const p = pose(q), hit = !q.reflected && puffs.find(a => hyp(a.x - p.x, a.z - p.z) <= NIAN.puff.r + .2 && p.y < 2.6 && p.dy < 0);
+        const p = pose(q), hit = !q.reflected && puffs.find(a => hyp(a.x - p.x, a.z - p.z) <= NIAN.puff.r + .2 && p.y < NIAN.puff.h && p.dy < 0);
         if (hit) this.bounce(q, hit, p); else if (q.t >= q.dur - 1e-6) { const by = !q.reflected && puffs.find(a => hyp(a.x - p.x, a.z - p.z) <= HUMAN.throw.r); if (by) this.bounce(q, by, p); else { this.boom(q, p, HUMAN.throw.r); done = true; } }
       }
       if (!done) keep.push(q);
@@ -206,7 +206,7 @@ export class Sim {
     const o = this.actor(q.owner), tx = o ? o.x : q.x, tz = o ? o.z : q.z; q.reflected = true; q.by = n.id;
     this.emit('reflect', { x: p.x, y: Math.max(.6, p.y), z: p.z, id: q.id, by: n.id, owner: q.owner, kind: q.kind });
     if (q.kind === 'rocket') { q.yaw = Math.atan2(tx - p.x, tz - p.z); q.x = p.x; q.z = p.z; q.gone = 0; q.t = 0; }
-    else { q.x = p.x; q.z = p.z; q.y0 = Math.max(.3, p.y); q.tx = tx; q.tz = tz; q.high = 3; q.t = 0; q.dur = .8; }
+    else { q.x = p.x; q.z = p.z; q.y0 = Math.max(.3, p.y); q.tx = tx; q.tz = tz; q.high = NIAN.puff.back.high; q.t = 0; q.dur = NIAN.puff.back.fly; }
   }
   boom(q, p, r) {
     const s = this.s, o = this.actor(q.owner); this.emit('boom', { x: p.x, y: p.y, z: p.z, id: q.id, by: q.owner, kind: q.kind, reflected: q.reflected, r });

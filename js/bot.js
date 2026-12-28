@@ -107,7 +107,7 @@ function nian(sim, s, a, m, v, busy) {
   const k = Math.min(.5, d / 9), lx = t.x + t.vx * k * (up ? 1 : 0), lz = t.z + t.vz * k * (up ? 1 : 0);
   m.go = steer(a, m, Math.atan2(lx - a.x, lz - a.z) + (d > 3 ? m.wob : 0), v.warns, NIAN.r, pad); m.sp = !up && d < 2.6 ? 0 : m.lazy && !hot.length ? .6 : 1; if (m.t < m.rest && !hot.length) m.sp = 0; if (busy) return;   // 攻擊完會喘口氣，這是一般人的機會
   // 變澎：一次好幾發要中，或偶爾單發也擋
-  const soon = hot.filter(q => q.w.shape !== 'circle' || q.w.dur - q.w.t < .75); if (a.cd[2] <= 0 && (soon.length >= 2 ? chance(N.puffMany) : soon.some(q => q.puff))) { if (sim.skill(a.id, 2, m.dir)) return; }
+  const soon = hot.filter(q => q.w.shape !== 'circle' || q.w.dur - q.w.t < BOT.nian.soon); if (a.cd[2] <= 0 && (soon.length >= 2 ? chance(N.puffMany) : soon.some(q => q.puff))) { if (sim.skill(a.id, 2, m.dir)) return; }
   if (!up || m.t < m.rest) return; const late = m.t >= m.ready[1];
   if (d < N.buttFar && late && chance(N.butt)) { m.ready[1] = m.t + NIAN.butt.total + rnd(...N.wait[1]); if (sim.skill(a.id, 1, aim + bell(.5))) return; }
   if (can(0) && d > N.charge[0] && d < N.charge[1] && chance(.3) && clear(a, t, NIAN.r)) {

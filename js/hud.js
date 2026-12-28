@@ -6,7 +6,7 @@ const ICON = {
 };
 const SKILL = { nian: [['charge', '衝撞'], ['butt', '頂'], ['puff', '變澎']], human: [['dash', '衝刺'], ['throw', '丟鞭炮'], ['rocket', '沖天炮']] };
 export class Hud {
-  constructor() { this.root = $('hud'); this.labels = new Map(); this.box = $('skills'); this.btn = [0, 1, 2].map(() => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<div></div><i></i><span></span><b></b>'; this.box.append(b); return b; }); this.kind = null; this.t = -1; this.cdT = ['', '', '']; this.foes = new Map(); this.cn = null; }
+  constructor() { this.root = $('hud'); this.labels = new Map(); this.box = $('skills'); this.btn = [0, 1, 2].map(() => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<div></div><i></i><span></span><b></b>'; this.box.append(b); return b; }); $('flash').style.background = 'radial-gradient(ellipse at center,transparent 45%,rgba(255,150,20,.8))'; this.kind = null; this.t = -1; this.cdT = ['', '', '']; this.foes = new Map(); this.cn = null; }
   setRole(k) {
     if (this.kind === k) return; this.kind = k; this.box.hidden = !SKILL[k]; $('zone').hidden = !SKILL[k];
     if (SKILL[k]) SKILL[k].forEach(([i, n], j) => { const b = this.btn[j]; b.firstChild.innerHTML = svg(ICON[i]); b.children[2].textContent = n; b.setAttribute('aria-label', n); b.classList.remove('cool'); this.cdT[j] = ''; });
@@ -33,7 +33,7 @@ export class Hud {
     const seen = new Set(); for (const a of list) {
       const o = view.actors.get(a.id); if (!o) continue; let e = this.labels.get(a.id); if (!e) { e = { d: document.createElement('div'), nm: null, v: true }; $('labels').append(e.d); this.labels.set(a.id, e); } seen.add(a.id);
       const nm = nameOf(a.id), c = (a.role === 'nian' ? 'nian' : '') + (a.id === me ? ' me' : ''); if (e.nm !== nm) { e.d.textContent = e.nm = nm; e.w = null; } if (e.c !== c) { e.d.className = e.c = c; e.w = null; }
-      const g = o.group.position, low = a.act === 'down' || a.act === 'dead', p = o.group.visible ? view.project(g.x, g.y + (low ? 1 : o.height + (o.puff || 0) * .6), g.z) : null, v = !!p; if (v !== e.v) { e.v = v; e.d.style.display = v ? '' : 'none'; } if (!v) continue; if (!e.w) e.w = e.d.offsetWidth;
+      const g = o.group.position, low = a.act === 'down' || a.act === 'dead', p = o.group.visible ? view.project(g.x, g.y + (low ? 1 : o.height + (o.puff || 0) * 1.9), g.z) : null, v = !!p; if (v !== e.v) { e.v = v; e.d.style.display = v ? '' : 'none'; } if (!v) continue; if (!e.w) e.w = e.d.offsetWidth;
       const d = Math.hypot(g.x - view.cam.position.x, g.z - view.cam.position.z), s = Math.max(.72, Math.min(1.1, 9 / (d + 2))); e.d.style.transform = `translate(${(p[0] - e.w / 2).toFixed(1)}px,${(p[1] - 24).toFixed(1)}px) scale(${s.toFixed(2)})`;
     }
     for (const [id, e] of this.labels) if (!seen.has(id)) { e.d.remove(); this.labels.delete(id); }
