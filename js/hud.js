@@ -1,4 +1,5 @@
 // 遊戲中的介面：時間、年獸血量、技能鈕、提示、頭頂名字。名字一律用 textContent。
+import { AIM_R } from './input.js';
 const $ = i => document.getElementById(i), svg = d => `<svg viewBox="0 0 48 48" fill="none" stroke="#fff3d6" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICON = {
   charge: '<path d="M4 16h10M2 24h9M4 32h10"/><path d="M20 12c9-5 21 1 21 12s-12 17-21 12"/><path d="M27 19c5-1 8 2 7 6s-6 5-8 2"/>', butt: '<path d="M24 42V20M15 28l9-9 9 9"/><path d="M8 20C6 10 13 5 19 8M40 20c2-10-5-15-11-12"/>', puff: '<path d="M14 35a8 8 0 0 1-3-15 9 9 0 0 1 14-9 9 9 0 0 1 13 9 8 8 0 0 1-3 15 9 9 0 0 1-11 3 9 9 0 0 1-10-3z"/><path d="M20 24c2-4 9-3 8 1s-6 3-5 0"/>',
@@ -17,7 +18,7 @@ export class Hud {
   flash() { const e = $('flash'); e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); }
   count(v) { if (v === this.cn) return false; this.cn = v; const e = $('count'); e.textContent = v; e.classList.remove('pop'); if (v !== '') { void e.offsetWidth; e.classList.add('pop'); } return v !== ''; }
   /** 瞄準中：按鈕外圈的方向盤與取消區 */
-  aim(A) { const e = $('aimpad'), c = $('acancel'); e.hidden = c.hidden = !A; if (!A) return; e.style.left = A.cx + 'px'; e.style.top = A.cy + 'px'; const l = Math.hypot(A.dx, A.dy), k = l > 58 ? 58 / l : 1; e.firstChild.style.transform = `translate(${A.dx * k}px,${A.dy * k}px)`; e.classList.toggle('out', A.out); c.classList.toggle('on', A.out); }
+  aim(A) { const e = $('aimpad'), c = $('acancel'); e.hidden = c.hidden = !A; if (!A) return; e.style.left = A.cx + 'px'; e.style.top = A.cy + 'px'; const l = Math.hypot(A.dx, A.dy), k = l > AIM_R ? AIM_R / l : 1; e.firstChild.style.transform = `translate(${A.dx * k}px,${A.dy * k}px)`; e.classList.toggle('out', A.out); c.classList.toggle('on', A.out); }
   inCancel(x, y) { const r = $('acancel').getBoundingClientRect(); return r.width > 0 && Math.hypot(x - r.x - r.width / 2, y - r.y - r.height / 2) < r.width / 2 + 10; }
   deny(i) { const b = this.btn[i]; b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); }
   press(i, ok) { const b = this.btn[i]; if (ok) { b.classList.remove('go'); void b.offsetWidth; b.classList.add('go'); } }

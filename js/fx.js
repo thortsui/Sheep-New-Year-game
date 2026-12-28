@@ -2,7 +2,8 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { one, MAT } from './view_assets.js';
-import { ARENA, NIAN } from './config.js';
+import { ARENA, HUMAN, NIAN } from './config.js';
+import { pose } from './sim.js';
 
 const { sin, cos, PI, random, min, max } = Math, R = (a, b) => a + random() * (b - a), pick = a => a[random() * a.length | 0];
 const M = new T.Matrix4(), Q = new T.Quaternion(), Q2 = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), C = new T.Color(), E = new T.Euler(), Y = new T.Vector3(0, 1, 0), Z = new T.Vector3(0, 0, 1);
@@ -53,8 +54,8 @@ export const prop = n => made[n] ||= { cracker, rocket, tuft }[n]();
 
 /** 大紅拖尾：比鞭炮深一點、半透明，才看得出鞭炮的輪廓。每個鞭炮一條連續的帶子，面向鏡頭，尾巴漸漸變細變透明；鞭炮沒了還會留一下 */
 class Trails {
-  constructor(scene, cap = 26, N = 30) {
-    this.cap = cap; this.N = N; this.life = .44; this.L = Array.from({ length: cap }, () => ({ id: null, p: new Float32Array(N * 4), n: 0, live: false })); const g = this.g = new T.BufferGeometry(), idx = [];
+  constructor(scene, cap = 26, N = 44) {
+    this.cap = cap; this.N = N; this.life = .62; this.L = Array.from({ length: cap }, () => ({ id: null, p: new Float32Array(N * 4), n: 0, live: false })); const g = this.g = new T.BufferGeometry(), idx = [];
     for (let k = 0; k < cap; k++) for (let i = 0; i < N - 1; i++) { const a = (k * N + i) * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
     g.setIndex(idx); this.pos = new T.BufferAttribute(new Float32Array(cap * N * 6), 3).setUsage(T.DynamicDrawUsage); this.uv = new T.BufferAttribute(new Float32Array(cap * N * 4), 2).setUsage(T.DynamicDrawUsage); g.setAttribute('position', this.pos); g.setAttribute('uv', this.uv);
     this.m = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 u;void main(){float e=smoothstep(1.,.35,abs(u.x));gl_FragColor=vec4(.6,0.,.006,e*u.y*.8);
@@ -142,11 +143,14 @@ export class Fx {
     const cr = prop('cracker'), ro = prop('rocket'), tu = prop('tuft'); p.tuft = new Pool(scene, tu.geo, tu.mat, 170); this.trail = new Trails(scene);
     this.cr = new Fill(scene, cr.geo, cr.mat, 24); this.ro = new Fill(scene, ro.geo, ro.mat, 24); this.wo = new Fill(scene, one('wool_ball'), MAT.wool, 44); this.wo.m.castShadow = false;
     this.sh = new Fill(scene, quad.clone().rotateX(-PI / 2), new T.MeshBasicMaterial({ map: radial([[0, 'rgba(20,4,8,.62)'], [.5, 'rgba(20,4,8,.4)'], [1, 'rgba(20,4,8,0)']]), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 70, 1);
-    // 沖天炮瞄準線：只有自己看得到，淺藍色，和橘黃色的年獸預警分開
-    this.aimM = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-PI / 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, uniforms: { size: { value: new T.Vector2(1, 1) }, time: { value: 0 }, off: { value: 0 } }, vertexShader: 'uniform vec2 size;varying vec2 p;void main(){p=position.xz*size;gl_Position=projectionMatrix*modelViewMatrix*vec4(p.x,0.,p.y,1.);}',
-      fragmentShader: `uniform vec2 size;uniform float time,off;varying vec2 p;void main(){vec2 h=size*.5;float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(fract((abs(p.x)-p.y+time*3.)*.6)-.5)),f=smoothstep(h.y,h.y-1.2,p.y);vec3 c=mix(vec3(.12,.62,.95),vec3(.8,.97,1.),max(e,s*.8));c=mix(c,vec3(.45),off);gl_FragColor=vec4(c,max(.5,max(e*.95,s*.8))*mix(.35,1.,f)*(1.-.55*off));
+    // 瞄準：只有自己看得到，淺藍色，和橘黃色的年獸預警分開。沖天炮是線，鞭炮是落點圈加拋物線上的點
+    this.aimM = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-PI / 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, uniforms: { size: { value: new T.Vector2(1, 1) }, time: { value: 0 }, off: { value: 0 }, round: { value: 0 } }, vertexShader: 'uniform vec2 size;varying vec2 p;void main(){p=position.xz*size;gl_Position=projectionMatrix*modelViewMatrix*vec4(p.x,0.,p.y,1.);}',
+      fragmentShader: `uniform vec2 size;uniform float time,off,round;varying vec2 p;void main(){vec2 h=size*.5;float r=length(p);if(round>.5){float d=r-h.x;if(d>0.)discard;float e=smoothstep(-.17,-.09,d),s=max(smoothstep(.2,.13,r),smoothstep(.07,.03,abs(r-h.x*(1.-fract(time*1.2)))));vec3 c=mix(vec3(.12,.62,.95),vec3(.8,.97,1.),max(e,s));c=mix(c,vec3(.45),off);gl_FragColor=vec4(c,max(.42,max(e*.95,s*.8))*(1.-.55*off));
+#include <colorspace_fragment>
+return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(fract((abs(p.x)-p.y+time*3.)*.6)-.5)),f=smoothstep(h.y,h.y-1.2,p.y);vec3 c=mix(vec3(.12,.62,.95),vec3(.8,.97,1.),max(e,s*.8));c=mix(c,vec3(.45),off);gl_FragColor=vec4(c,max(.5,max(e*.95,s*.8))*mix(.35,1.,f)*(1.-.55*off));
 #include <colorspace_fragment>
 }` })); this.aimM.name = 'aim'; this.aimM.visible = false; this.aimM.frustumCulled = false; this.aimM.renderOrder = 3; scene.add(this.aimM);
+    this.dots = new Fill(scene, new T.IcosahedronGeometry(.09, 1), new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false }), 16, 6); this.dots.m.name = 'aimdots'; this.dots.end();
     this.warn = new Warns(scene); this.low = false; this.last = new Map();
   }
   n(k) { return this.low ? Math.ceil(k * .5) : k; }
@@ -189,7 +193,7 @@ export class Fx {
     if (f) {
       for (const s of f.shots) {
         V.set(s.x, s.y, s.z);
-        if (s.kind === 'cracker') { Q.setFromEuler(E.set(this.t * 27 + s.id, Math.atan2(s.dx, s.dz) + .5, 0, 'YXZ')); this.cr.put(M.compose(V, Q, S.setScalar(3.4))); this.trail.push(s.id, s.x, s.y, s.z, this.t); }   // 往前翻跟斗，一圈約 0.23 秒；轉軸斜一點，背後看也看得出在轉
+        if (s.kind === 'cracker') { Q.setFromEuler(E.set(this.t * 18 + s.id, Math.atan2(s.dx, s.dz) + .5, 0, 'YXZ')); this.cr.put(M.compose(V, Q, S.setScalar(3.4))); this.trail.push(s.id, s.x, s.y, s.z, this.t); }   // 往前翻跟斗，一圈約 0.35 秒，落地前轉三圈多；轉軸斜一點，背後看也看得出在轉
         else { Q.setFromUnitVectors(Y, V.set(s.dx, s.dy, s.dz).normalize()); Q.multiply(Q2.setFromAxisAngle(Y, this.t * 16)); V.set(s.x - s.dx * .5, s.y - s.dy * .5, s.z - s.dz * .5); this.ro.put(M.compose(V, Q, S.setScalar(1.7))); }
         // 尾跡：依時間間隔放，不受幀率影響
         const k = s.kind + s.id; let t = (this.last.get(k) ?? .03) - dt, guard = 0; while (t <= 0 && guard++ < 3) { t += .03; const b = guard * .3; if (s.kind === 'cracker') { p.rstar.add(s.x + R(-.12, .12), s.y + R(-.12, .12), s.z + R(-.12, .12), { vx: R(-.8, .8), vy: R(-.8, .8), vz: R(-.8, .8), s0: .42, s1: .2, life: .32, color: pick(HOT), hold: .3, rz: R(0, 6) }); continue; }
@@ -214,8 +218,11 @@ export class Fx {
     }
     this.cr.end(); this.ro.end(); this.wo.end(); this.trail.update(cam, this.t); this.warn.set(f ? f.warns : [], this.t); for (const k in p) p[k].update(dt, cam);
   }
-  /** a＝{x,z,yaw,len,width,off} 或 null */
-  aim(a) { const o = this.aimM, u = o.material.uniforms; o.visible = !!a; if (!a) return; u.size.value.set(a.width, a.len); u.time.value = this.t; u.off.value = a.off ? 1 : 0; o.rotation.y = a.yaw; o.position.set(a.x + sin(a.yaw) * a.len / 2, .05, a.z + cos(a.yaw) * a.len / 2); }
+  /** a＝沖天炮 {x,z,yaw,len,width,off}、鞭炮 {x,z,to:{x,z},off}，或 null */
+  aim(a) {
+    const o = this.aimM, u = o.material.uniforms, H = HUMAN.throw; o.visible = !!a; this.dots.begin(); if (a) { u.time.value = this.t; u.off.value = a.off ? 1 : 0; u.round.value = a.to ? 1 : 0; }
+    if (a?.to) { u.size.value.set(H.r * 2, H.r * 2); o.rotation.y = 0; o.position.set(a.to.x, .05, a.to.z); this.dots.m.material.color.set(a.off ? '#8a8a8a' : '#c8f4ff'); const s = { kind: 'cracker', x: a.x, z: a.z, y0: H.hand, tx: a.to.x, tz: a.to.z, high: H.high, dur: 1 }; Q.identity(); for (let i = 0; i < 14; i++) { const p = pose({ ...s, t: (i + this.t * 2.5 % 1) / 14 }); this.dots.put(M.compose(V.set(p.x, p.y, p.z), Q, S.setScalar(1))); } }
+    this.dots.end(); if (!a || a.to) return; u.size.value.set(a.width, a.len); o.rotation.y = a.yaw; o.position.set(a.x + sin(a.yaw) * a.len / 2, .05, a.z + cos(a.yaw) * a.len / 2); }
   /** 腳下的圓形陰影 */
   shadows(list, wools) { this.sh.begin(); Q.identity(); for (const a of list) { const s = (a.r || 1) * max(.35, 1 - (a.y || 0) * .2); this.sh.put(M.compose(V.set(a.x, .022, a.z), Q, S.set(s, 1, s))); } if (wools) for (const w of wools) this.sh.put(M.compose(V.set(w.x, .022, w.z), Q, S.set(.75, 1, .75))); this.sh.end(); }
   clear() { for (const k in this.P) this.P[k].clear(); this.show.length = 0; this.last.clear(); this.st.clear(); this.trail.clear(); this.shake = 0; this.warn.set([], 0); this.aim(null); }

@@ -5,8 +5,8 @@
 // - epoch 是「第幾任房主」。交棒就加一；兩個房主碰到時，epoch 大的留下（一樣大就看 id 小的），另一個變成一般玩家。
 // - 快照就是完整狀態，每個人手上都有；人選照房主廣播的效能分數排，所以大家算出來一樣。
 // - 房號只是別名，新房主在背景接手；權杖由房間密碼 sid 算出，同房的人才能接手。
-import { VERSION, GAME, NET, BOT, NPC_NAMES, suggestNian } from './config.js';
-import { Sim, DT, pack, unpack, packInput, unpackInput, pose, advance, warnsOf, seenBy, cdMax, walk, isFree, wrap } from './sim.js';
+import { VERSION, ARENA, GAME, NET, BOT, NPC_NAMES, suggestNian } from './config.js';
+import { Sim, DT, pack, unpack, packInput, unpackInput, pose, advance, warnsOf, seenBy, cdMax, speedOf, walk, isFree, wrap } from './sim.js';
 import { botThink } from './bot.js';
 import { NetError, WHY, Bucket, Timeline, peerTransport, offlineTransport, wait, hex, newCode, okCode, okAddr, parse, b64, unb64, hash } from './net.js';
 export { WHY, okCode } from './net.js';
@@ -110,9 +110,10 @@ export class Session {
   setBots(n) { if (!this.isHost) return this.fail('host'); if (!Number.isInteger(n) || n < 0) return false; let c = this.R.players.filter(p => p.bot).length; if (n > c) return this.addBots(n - c); while (c-- > n) this.drop(this.spare().id, false); return true; }
 
   input({ mx = 0, mz = 0, yaw = 0 } = {}) { if (![mx, mz, yaw].every(Number.isFinite)) return; const l = Math.hypot(mx, mz), k = l > 1 ? 1 / l : 1; this.in = { mx: mx * k, mz: mz * k, yaw: wrap(yaw) }; }
-  skill(i, yaw) { const y = Number.isFinite(yaw) ? wrap(yaw) : this.in.yaw; // yaw 可省略；拖曳瞄準時傳入瞄準的方向
+  skill(i, yaw, to = null) { const y = Number.isFinite(yaw) ? wrap(yaw) : this.in.yaw; // yaw 可省略；拖曳瞄準時傳入瞄準的方向。to＝{x,z} 是鞭炮的落點，不給就丟向年獸
+    if (to && !okSpot(to.x, to.z)) return false;
     if (!(i === 0 || i === 1 || i === 2) || !this.R || this.R.phase !== 'play' || this.ui) return false;
-    if (this.isHost) return this.press(this.me, i, y); if (this.st !== 'guest') return false; this.put(this.wire, { k: 's', i, y: Math.round(y * 1000) / 1000 }); return true;
+    if (this.isHost) return this.press(this.me, i, y, to); if (this.st !== 'guest') return false; this.put(this.wire, slim({ k: 's', i, y, ...(to ? { x: to.x, z: to.z } : {}) })); return true;
   }
   reportPerf({ frameMs } = {}) { if (num(frameMs, .5, 5000)) { this.perf.ms += (frameMs - this.perf.ms) * (this.perf.n++ < 5 ? .5 : .08); } }
   /** 效能分數：每秒幀數為主，核心數和記憶體為輔；頁面在背景就是 0 */
@@ -209,14 +210,14 @@ export class Session {
 
   /* ---------- 房主：模擬 ---------- */
   /** 早按一點點（0.2 秒內）也算 */
-  press(id, i, yaw) { if (this.sim && this.sim.skill(id, i, yaw)) return true; const a = this.sim && this.sim.actor(id); if (a && a.act !== 'dead' && a.cd[i] <= .2) this.want.set(id, { i, yaw, n: 6 }); return false; }
+  press(id, i, yaw, to) { if (this.sim && this.sim.skill(id, i, yaw, to)) return true; const a = this.sim && this.sim.actor(id); if (a && a.act !== 'dead' && a.cd[i] <= .2) this.want.set(id, { i, yaw, to, n: 6 }); return false; }
   pump(gap) {
     const S = this.sim, R = this.R; if (!S || this.hold || (this.offline && this.hidden)) return; this.acc += Math.min(gap / 1000, .25); let n = 0;
     while (this.acc >= DT) {
       this.acc -= DT; n++; this.prev = new Map(S.s.actors.map(a => [a.id, { x: a.x, y: a.y, z: a.z, yaw: a.yaw }]));
       if (this.p(this.me)) S.input(this.me, this.in.mx, this.in.mz, this.in.yaw);
       for (const p of R.players) if (p.bot) { let m = this.mems.get(p.id); if (!m) this.mems.set(p.id, m = {}); botThink(S, p.id, m); }
-      for (const [id, w] of this.want) if (S.skill(id, w.i, w.yaw) || --w.n <= 0) this.want.delete(id);
+      for (const [id, w] of this.want) if (S.skill(id, w.i, w.yaw, w.to) || --w.n <= 0) this.want.delete(id);
       S.step();
     }
     const l = S.take(); if (l.length) { this.tell({ k: 'ev', l: l.map(slim) }); for (const e of l) this.emit('event', e); }
@@ -271,7 +272,7 @@ export class Session {
     if (bin) { const v = d instanceof ArrayBuffer && d.byteLength <= G.cast ? unpackInput(d) : null; if (!v) return bad(); const df = v.seq - s.seq & 65535; if (s.seq >= 0 && (df === 0 || df > 32767)) return; s.seq = v.seq; if (this.sim && !this.hold) this.sim.input(s.id, v.mx, v.mz, v.yaw, v.seq); return; }
     const m = parse(d, G.msg); if (!m) return bad();
     if (m.k === 'p') { num(m.t, 0, 1e15) ? this.put(s.link, { k: 'q', t: m.t }) : bad(); } else if (m.k === 'q') { if (!num(m.t, 0, 1e15)) bad(); }
-    else if (m.k === 's') { if (!Number.isInteger(m.i) || m.i < 0 || m.i > 2 || !num(m.y, -3.2, 3.2)) return bad(); if (!this.hold && this.R.phase === 'play') this.press(s.id, m.i, m.y); }
+    else if (m.k === 's') { if (!Number.isInteger(m.i) || m.i < 0 || m.i > 2 || !num(m.y, -3.2, 3.2)) return bad(); const aimed = m.x !== undefined || m.z !== undefined; if (aimed && !okSpot(m.x, m.z)) return bad(); if (!this.hold && this.R.phase === 'play') this.press(s.id, m.i, m.y, aimed ? { x: m.x, z: m.z } : null); }   // 距離上限由 sim 依房主手上的位置限制
     else if (m.k === 'vol' || m.k === 'ready') { if (typeof m.v !== 'boolean') return bad(); if (m.k === 'vol') p.volunteer = m.v; else if (this.R.phase === 'result') p.ready = m.v; else return; this.sync(); }
     else if (m.k === 'perf') { if (!num(m.v, 0, 200)) return bad(); const v = Math.round(m.v); if (Math.abs(v - p.score) >= 3 || (!v && p.score)) { p.score = v; this.sync(); } }
     else if (m.k === 'bye') this.drop(s.id, false); else if (m.k === 'away') this.lose(s, false); else bad();
@@ -396,12 +397,14 @@ export class Session {
   /** 訪客的自己：可以走的時候先在本機走，被打或用技能時跟著房主最新的位置滑過去 */
   predict(o, a, dt) {
     const age = this.ui ? 0 : Math.min(.15, (clock() - this.snapAt) / 1000), P = this.pred ||= { x: a.x, y: a.y, z: a.z }, K = this.R.phase === 'play' && !this.ui, k = 1 - Math.exp(-dt * 18);
-    if (K && isFree(a.act)) { walk(P, a.role, a.act, this.in.mx, this.in.mz, dt); P.y += (0 - P.y) * k; o.vx = this.in.mx * 5; o.vz = this.in.mz * 5; o.yaw = this.in.yaw; if (a.act === 'idle' || a.act === 'run') { const m = Math.hypot(this.in.mx, this.in.mz) > .02; if ((o.act === 'run') !== m || !isFree(o.act)) o.actT = 0; o.act = m ? 'run' : 'idle'; } else { o.act = a.act; o.actT = a.actT + age; } }
+    if (K && isFree(a.act)) { walk(P, a.role, a.act, this.in.mx, this.in.mz, dt); P.y += (0 - P.y) * k; const v = speedOf(a.role, a.act); o.vx = this.in.mx * v; o.vz = this.in.mz * v; o.yaw = this.in.yaw; if (a.act === 'idle' || a.act === 'run') { const m = Math.hypot(this.in.mx, this.in.mz) > .02; if ((o.act === 'run') !== m || !isFree(o.act)) o.actT = 0; o.act = m ? 'run' : 'idle'; } else { o.act = a.act; o.actT = a.actT + age; } }
     else { P.x += (a.x + a.vx * age - P.x) * k; P.z += (a.z + a.vz * age - P.z) * k; P.y += (Math.max(0, a.y + a.vy * age) - P.y) * k; o.act = a.act; o.actT = a.actT + age; o.yaw = a.yaw; o.vx = a.vx; o.vz = a.vz; }
     o.x = P.x; o.y = Math.max(0, P.y); o.z = P.z; o.hp = a.hp; o.inv = a.inv; o.cd = a.cd.map(c => Math.max(0, c - age));
   }
 }
 const mixPos = (p, q, k) => ({ x: p.x + (q.x - p.x) * k, y: Math.max(0, p.y + (q.y - p.y) * k), z: p.z + (q.z - p.z) * k, yaw: wrap(p.yaw + wrap(q.yaw - p.yaw) * Math.min(1, k)) });
 const slim = e => { const o = {}; for (const k in e) o[k] = typeof e[k] === 'number' ? Math.round(e[k] * 1000) / 1000 : e[k]; return o; };
+/** 鞭炮落點：要是數字，而且在場內 */
+const okSpot = (x, z) => num(x, -ARENA.half, ARENA.half) && num(z, -ARENA.half, ARENA.half);
 /** 房主送來的房間資料，基本形狀要對 */
 const okRoom = r => !!r && typeof r === 'object' && Number.isInteger(r.rev) && Number.isInteger(r.epoch) && Number.isInteger(r.hostId) && Number.isInteger(r.round) && okCode(r.code) && ['lobby', 'countdown', 'play', 'result'].includes(r.phase) && r.pick && Array.isArray(r.pick.ids) && Array.isArray(r.gone) && Array.isArray(r.ban) && Array.isArray(r.last) && Array.isArray(r.players) && r.players.length <= GAME.maxPlayers * 2 && r.players.filter(p => p && !p.bot).length <= GAME.maxPlayers && r.players.every(p => p && Number.isInteger(p.id) && typeof p.name === 'string' && p.name.length <= 40 && ['nian', 'human', 'spectator'].includes(p.role) && Number.isInteger(p.skin) && num(p.score, 0, 200) && typeof p.h === 'string' && (p.a === '' || okAddr(p.a)));

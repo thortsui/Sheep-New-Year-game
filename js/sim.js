@@ -38,6 +38,9 @@ export const speedOf = (role, act) => (role === 'nian' ? NIAN.speed : HUMAN.spee
 export function walk(p, role, act, mx, mz, dt) { const v = speedOf(role, act), l = hyp(mx, mz), k = l > 1 ? 1 / l : 1; return slide(p, mx * k * v * dt, mz * k * v * dt, radius(role)); }
 const inBlock = (x, z, r) => ARENA.blocks.some(b => Math.abs(x - b.x) < b.hx + r && Math.abs(z - b.z) < b.hz + r);
 
+/** 鞭炮瞄準的落點：離丟的人最遠 HUMAN.throw.max，而且在場內 */
+export function landing(a, x, z) { const dx = x - a.x, dz = z - a.z, k = Math.min(1, HUMAN.throw.max / (hyp(dx, dz) || 1)), H = ARENA.half; return { x: clamp(a.x + dx * k, -H, H), z: clamp(a.z + dz * k, -H, H) }; }
+
 /* ================= 飛行物 ================= */
 /** 鞭炮在 t 秒時的位置（落地 y＝0） */
 function arc(s) { const k = clamp(s.t / s.dur, 0, 1), lift = s.y0 * (1 - k); return { x: s.x + (s.tx - s.x) * k, y: lift + 4 * s.high * k * (1 - k), z: s.z + (s.tz - s.z) * k }; }
@@ -100,10 +103,10 @@ export class Sim {
   }
   /** 斷線的人原地不動 */
   halt(id) { const a = this.actor(id); if (a) a.mx = a.mz = 0; }
-  /** 使用技能；不能用就回傳 false。冷卻從按下開始算 */
-  skill(id, i, yaw) {
+  /** 使用技能；不能用就回傳 false。冷卻從按下開始算。to＝{x,z} 是鞭炮的落點，不給就丟向最近的活年獸 */
+  skill(id, i, yaw, to) {
     const s = this.s, a = this.actor(id); if (!a || s.phase !== 'play' || !(a.act === 'idle' || a.act === 'run') || !(i === 0 || i === 1 || i === 2) || a.cd[i] > 0) return false;
-    const near = a.role === 'human' && i === 1 ? this.nearest(a) : null; if (a.role === 'human' && i === 1 && !near) return false;
+    let near = null; if (a.role === 'human' && i === 1) { if (to && !(Number.isFinite(to.x) && Number.isFinite(to.z))) return false; near = to ? landing(a, to.x, to.z) : this.nearest(a); if (!near) return false; if (to && hyp(near.x - a.x, near.z - a.z) > .3) yaw = Math.atan2(near.x - a.x, near.z - a.z); }
     if (Number.isFinite(yaw)) a.yaw = wrap(yaw);
     const act = (n) => { a.act = n; a.actT = 0; a.ax = a.x; a.az = a.z; }, at = { x: a.x, y: 0, z: a.z, id: a.id, by: a.id, yaw: a.yaw };
     a.cd[i] = cdMax(a.role, s.humans)[i];

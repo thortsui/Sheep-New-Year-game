@@ -1,10 +1,11 @@
 // 進入點：把 session（遊戲與連線）、view（3D）、hud、ui、輸入、聲音接起來。
 import { HUMAN } from './config.js';
+import { landing } from './sim.js';
 import { createSession, loadName, saveName, codeFromUrl, linkFor, cleanName, okCode } from './session.js';
 import { View } from './view.js';
 import { Hud } from './hud.js';
 import { Ui } from './ui.js';
-import { Input } from './input.js';
+import { Input, AIM_R } from './input.js';
 import * as snd from './sound.js';
 import { offlineTransport } from './net.js';
 
@@ -37,13 +38,18 @@ const act = {
 };
 const ui = new Ui(act); ui.mute(snd.isMuted());
 const input = new Input({ zone: $('zone'), stick: $('stick'), knob: $('knob'), buttons: hud.btn, onSkill: i => { snd.unlock(); if (mig || !s) return; const a = frame?.actors.find(a => a.id === s.me), ok = a && a.cd[i] <= .2 && ['idle', 'run', 'throw', 'puff', 'dash'].includes(a.act); sendInput(); s.skill(i); hud.press(i, ok); if (ok) navigator.vibrate?.(12); else { snd.play('no', .5); hud.deny(i); } }, aim: {
-  uses: i => i === 2 && meP()?.role === 'human',
+  uses: i => i > 0 && meP()?.role === 'human',
   start: i => { snd.unlock(); const a = mine_(), ok = canAim(a) && a.cd[i] <= .2; if (!ok) { snd.play('no', .5); hud.deny(i); if (a?.cd[i] > .2 && room()?.phase === 'play') hud.say('冷卻中'); } return ok; },
-  show: A => { hud.aim(A); view.hold = !!A; if (!A) view.fx.aim(null); }, inCancel: (x, y) => hud.inCancel(x, y),
-  fire: A => { if (!canAim(mine_())) return; const y = aimYaw(A); sendInput(); s.skill(A.i, y); face = y; hud.press(A.i, true); navigator.vibrate?.(12); } } });
+  show: A => { hud.aim(A); if (!A) view.fx.aim(null); }, inCancel: (x, y) => hud.inCancel(x, y),
+  /** 鍵盤移動鞭炮落點的起點：年獸現在的位置，換成拖曳量 */
+  from: A => { if (A.i !== 1) return null; const g = view.at(s.me), t = aimSpot(A, g), a = view.camYaw - Math.atan2(t.x - g.x, t.z - g.z), l = Math.hypot(t.x - g.x, t.z - g.z) / HUMAN.throw.max * AIM_R; return [Math.sin(a) * l, -Math.cos(a) * l]; },
+  fire: A => { if (!canAim(mine_())) return; const t = A.i === 1 && A.drag ? aimSpot(A, view.at(s.me)) : null, y = A.i === 1 && !A.drag ? undefined : aimYaw(A); sendInput(); s.skill(A.i, y, t); if (y !== undefined) face = y; hud.press(A.i, true); navigator.vibrate?.(12); } } });
 const mine_ = () => frame?.actors.find(a => a.id === s?.me), canAim = a => !!s && !!a && !mig && room()?.phase === 'play' && !['fly', 'down', 'dead', 'rocket_warn', 'rocket'].includes(a.act);
 /** 拖曳方向以鏡頭為準換成世界方向；沒拖就是面向 */
 const aimYaw = A => A.drag ? view.camYaw - Math.atan2(A.dx, -A.dy) : (Math.hypot(input.x, input.y) > .05 ? face : mine_()?.yaw ?? face);
+
+/** 鞭炮落點：拖曳的方向和距離（拖滿就是最遠）；沒拖就是最近的活年獸 */
+function aimSpot(A, g) { if (A.drag) { const y = aimYaw(A), d = HUMAN.throw.max * Math.min(1, Math.hypot(A.dx, A.dy) / AIM_R); return landing(g, g.x + Math.sin(y) * d, g.z + Math.cos(y) * d); } let b = g, m = 1e9; for (const n of frame.actors) if (n.role === 'nian' && n.act !== 'dead') { const d = Math.hypot(n.x - g.x, n.z - g.z); if (d < m) { m = d; b = n; } } return { x: b.x, z: b.z }; }
 
 function make(name, offline) {
   const o = { name }; if (offline) o.offline = true; else if (T?.transport) o.transport = T.transport; else if (q.has('bots')) { o.transport = offlineTransport(); o.bots = Math.min(11, +q.get('bots') || 3); }
@@ -84,8 +90,8 @@ function loop(now) {
   if (live && f.actors.length) frame = f; else if (!live) frame = menu; const a = live ? frame.actors.find(a => a.id === s.me) : null; if (a && a !== lastMine) { if (!lastMine || ['fly', 'down', 'charge', 'dash'].includes(a.act)) face = a.yaw; lastMine = a; }
   // 腳步與衝刺的揚塵
   if (live && (dustT -= dt) <= 0) { dustT = .07; for (const b of frame.actors) { const v = Math.hypot(b.vx, b.vz), P = view.fx.P; if (b.act === 'charge' || b.act === 'dash') { P.foot.add(b.x, .05, b.z, { s0: 1, s1: b.role === 'nian' ? 3.4 : 2, life: .5, vy: .3, ry: Math.random() * 6, color: '#ffe0c6' }); if (b.act === 'charge') P.trail.add(b.x, .02, b.z, { s0: .5, s1: 1.1, life: .4, ry: b.yaw, color: '#ffdcc0' }); } else if (v > 3 && b.act === 'run' && Math.random() < .22) P.foot.add(b.x, .03, b.z, { s0: .5, s1: 1.1, life: .35, ry: Math.random() * 6, color: '#f0cdb0' }); } }
-  const win = r?.result?.winner, watch = a && a.act !== 'dead' && r.phase !== 'result', best = win && frame.actors.find(b => b.id === s.me && b.role === win) || win && frame.actors.find(b => b.role === win && b.act !== 'dead') || a; if (input.aim) { input.aimKeys(); if (!canAim(a)) input.aimEnd(false); } view.update(mig ? 0 : dt, frame, { me: r?.phase === 'result' ? best?.id : s?.me, skinOf, mode: !live ? 'menu' : r.phase === 'result' ? 'result' : watch ? 'follow' : 'watch', mood: r?.phase === 'result' ? b => ['dead', 'fly', 'down'].includes(b.act) ? null : b.role === win ? 'cheer' : 'sad' : null });
-  if (input.aim) { const g = view.at(s.me); if (g) view.fx.aim({ x: g.x, z: g.z, yaw: aimYaw(input.aim), len: HUMAN.rocket.range, width: HUMAN.rocket.width, off: input.aim.out }); }
+  const win = r?.result?.winner, watch = a && a.act !== 'dead' && r.phase !== 'result', best = win && frame.actors.find(b => b.id === s.me && b.role === win) || win && frame.actors.find(b => b.role === win && b.act !== 'dead') || a; if (input.aim) { input.aimKeys(dt); if (!canAim(a)) input.aimEnd(false); } view.update(mig ? 0 : dt, frame, { me: r?.phase === 'result' ? best?.id : s?.me, skinOf, mode: !live ? 'menu' : r.phase === 'result' ? 'result' : watch ? 'follow' : 'watch', mood: r?.phase === 'result' ? b => ['dead', 'fly', 'down'].includes(b.act) ? null : b.role === win ? 'cheer' : 'sad' : null });
+  if (input.aim) { const g = view.at(s.me); if (g) view.fx.aim({ x: g.x, z: g.z, off: input.aim.out, ...(input.aim.i === 1 ? { to: aimSpot(input.aim, g) } : { yaw: aimYaw(input.aim), len: HUMAN.rocket.range, width: HUMAN.rocket.width }) }); }
   if (live && r.phase !== 'result') { hud.update(f, s.me, nameOf); if (r.phase === 'countdown' && f.pre > 0) { if (hud.count('' + Math.ceil(f.pre))) snd.play('tick'); } if (r.phase === 'play') snd.music(!mig, f.timeLeft <= 10); if (roleTip > 0 && (roleTip -= dt) <= 0) hud.tip(); if (a?.act === 'dead' && input.on) input.enable(false); }
   if (mode === 'result' && (fireT -= dt) <= 0) { fireT = .9; view.fx.finale(1, bang); }
   hud.names(view, live ? frame.actors : [], s?.me, nameOf); view.render();

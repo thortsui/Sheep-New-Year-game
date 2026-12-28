@@ -6,7 +6,7 @@ import { Human, Nian } from './view_actors.js';
 import { Fx } from './fx.js';
 import { ARENA } from './config.js';
 
-const { sin, cos, PI, min, max, abs, atan2, hypot } = Math, clamp = (v, a, b) => min(b, max(a, v)), wrap = a => atan2(sin(a), cos(a));
+const { sin, cos, PI, min, max, abs, atan2, hypot } = Math, clamp = (v, a, b) => min(b, max(a, v)), wrap = a => atan2(sin(a), cos(a)), step = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
 /* 由低到高：像素比上限、陰影、法線貼圖 */
 const LEVELS = [{ dpr: .75, shadow: 0, detail: false }, { dpr: 1, shadow: 0, detail: true }, { dpr: 1.3, shadow: 1024, detail: true }, { dpr: 1.75, shadow: 1024, detail: true }];
 
@@ -15,7 +15,7 @@ export class View {
     this.canvas = canvas; this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); this.r.toneMapping = T.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.12; this.r.shadowMap.type = T.PCFShadowMap; this.r.shadowMap.enabled = true; this.r.info.autoReset = false;
     const s = this.scene = new T.Scene(); s.fog = new T.Fog('#5c4a44', 28, 100); s.background = new T.Color('#1c2230'); this.cam = new T.PerspectiveCamera(56, 1, .15, 240);
     s.add(new T.HemisphereLight('#ffe4c8', '#94806a', 1.7)); const d = this.sun = new T.DirectionalLight('#ffe3bd', 2.5); d.position.set(-5, 11, 6); d.shadow.mapSize.set(1024, 1024); const c = d.shadow.camera; c.left = c.bottom = -11; c.right = c.top = 11; c.near = 1; c.far = 34; d.shadow.normalBias = .03; d.shadow.bias = -.0006; s.add(d, d.target);
-    this.actors = new Map(); this.camYaw = 0; this.camPos = new T.Vector3(0, 6, 12); this.look = new T.Vector3(0, 1, 0); this.dist = 5; this.snap = true; this.level = 2; this.lock = false; this.ms = 16.7; this.n = 0; this.sum = 0; this.good = 0; this.cap = 3; this.orbit = 0; this.mode = 'menu'; this.follow = null; this.v = new T.Vector3(); this.fr = new T.Frustum(); this.pm = new T.Matrix4(); this.sp = new T.Sphere(new T.Vector3(), 2.6);
+    this.actors = new Map(); this.camYaw = 0; this.camPos = new T.Vector3(0, 6, 12); this.look = new T.Vector3(0, 1, 0); this.dist = 5; this.snap = true; this.level = 2; this.lock = false; this.ms = 16.7; this.n = 0; this.sum = 0; this.good = 0; this.cap = 3; this.orbit = 0; this.mode = 'menu'; this.follow = null; this.v = new T.Vector3(); this.fr = new T.Frustum(); this.pm = new T.Matrix4(); this.piv = new T.Vector3(); this.side = new T.Vector3(); this.turn = 0; this.prey = null; this.preyT = 0; this.soft = 0; this.sp = new T.Sphere(new T.Vector3(), 2.6);
     canvas.addEventListener('webglcontextlost', e => e.preventDefault()); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200));
   }
   async load(on) { await loadAll(on); this.map = buildMap(); this.scene.add(this.map); this.fx = new Fx(this.scene); const m = (navigator.deviceMemory || 4), c = navigator.hardwareConcurrency || 4; this.setLevel(m <= 2 || c <= 4 ? 1 : 2); this.resize(); this.r.compile(this.scene, this.cam); }
@@ -46,28 +46,53 @@ export class View {
     const L = frame ? frame.actors : []; this.sync(L, skinOf); const sh = [];
     for (const a of L) { const o = this.actors.get(a.id); o.a = a; o.group.position.set(a.x, a.y, a.z); o.yaw += wrap(a.yaw - o.yaw) * (1 - Math.exp(-18 * dt)); o.group.rotation.y = o.yaw; o.update(dt, a, mood?.(a)); sh.push({ x: a.x, y: a.y, z: a.z, r: a.role === 'nian' ? 2.5 + (o.puff || 0) * 2.6 : 1.15 }); }
     this.fx.update(dt, this.cam, frame); this.fx.shadows(sh, frame?.wools);
-    if (mode === 'follow' && this.actors.has(me)) this.chase(dt, this.actors.get(me)); else this.circle(dt, mode, me);
+    if (mode === 'follow' && this.actors.has(me)) { const o = this.actors.get(me); if (o.kind === 'nian') this.chase(dt, o); else this.track(dt, o); } else this.circle(dt, mode, me);
     this.cam.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); for (const o of this.actors.values()) { this.sp.center.copy(o.group.position); this.sp.center.y += 1 + (o.puff || 0); this.sp.radius = 2.6 + (o.puff || 0) * 1.2; o.group.visible = this.fr.intersectsSphere(this.sp); }
   }
-  /** 背後鏡頭：往移動方向平順轉；正對鏡頭跑回來時不亂轉 */
+  /** 一般人的鏡頭要對準哪隻年獸：最近的活年獸。別隻要明顯更近才換，換過 1 秒內不再換，兩隻差不多近時才不會來回跳 */
+  target(dt, p) {
+    let b = null, m = 1e9; const far = n => hypot(n.group.position.x - p.x, n.group.position.z - p.z), ok = n => n?.kind === 'nian' && n.a && n.a.act !== 'dead'; for (const n of this.actors.values()) if (ok(n) && far(n) < m) { m = far(n); b = n; }
+    const c = this.actors.get(this.prey); this.preyT -= dt; this.soft = max(0, this.soft - dt); if (this.snap || !ok(c) || (b !== c && this.preyT <= 0 && m < far(c) * .75 - .5)) { if (b && b.id !== this.prey) { this.preyT = 1; this.soft = 1; } this.prey = b?.id ?? null; return b; } return c;
+  }
+  /** 一般人的鏡頭：在自己背後，一直對準年獸。水平方向只由 camYaw 決定，不再另外延遲，搖桿和拖曳方向才會和畫面一致 */
+  track(dt, o) {
+    const a = o.a, p = o.group.position, snap = this.snap, n = this.target(dt, p), ease = r => snap ? 1 : 1 - Math.exp(-r * dt), to = (k, v, r) => this[k] = snap ? v : this[k] + (v - this[k]) * ease(r), fly = a.act === 'fly', dx = n ? n.group.position.x - p.x : 0, dz = n ? n.group.position.z - p.z : 0, d = hypot(dx, dz), want = n ? atan2(dx, dz) : snap ? a.yaw : this.camYaw, near = 1 - step(1.2, 3.4, d);
+    // 像彈簧一樣轉過去：速度連續、有上限。貼得很近時方向變化太快，轉慢一點；剛換目標和被打飛時也慢一點。lead 補上繞圈時的落後，推左右才不會越繞越遠
+    if (snap) { this.camYaw = this.was = want; this.turn = this.lead = 0; } else {
+      this.lead += (clamp(wrap(want - this.was) / max(dt, .001), -2.5, 2.5) * (1 - near) * (1 - this.soft) - this.lead) * ease(5); this.was = want; let e = wrap(want + this.lead * .13 - this.camYaw); if (abs(e) > 2.6 && e * this.turn < 0 && abs(this.turn) > .3) e += Math.sign(this.turn) * 2 * PI;   // 正好在背後時選定一邊轉
+      const T = .13 + near * .4 + this.soft * .25 + (fly ? .25 : 0), top = 4 - near * 2.4 - (fly ? 1.2 : 0), w = 2 / T, x = w * dt, k = 1 / (1 + x + .48 * x * x + .235 * x * x * x); e = clamp(e, -top * T, top * T); const g = (this.turn - w * e) * dt; this.turn = (this.turn - w * g) * k; this.camYaw = wrap(this.camYaw + e + (g - e) * k);
+    }
+    const sx = sin(this.camYaw), cz = cos(this.camYaw), lim = ARENA.half - .15, far = fly && hypot(a.vx, a.vz) > 12, al = to('ahead', max(0, dx * sx + dz * cz), 7);
+    // 年獸在附近變澎、自己飛很遠時退後抬高
+    const fat = to('fat', n?.a.act === 'puff' && n.a.actT < 1.3 ? 1 - step(4, 9, d) : 0, n?.a.act === 'puff' ? 12 : 4), air = to('air', far ? 1 : 0, far ? 5 : 2.5), D = 5.4 * (this.tall ? 1.22 : 1) * (1 + fat * .5 + air * .3);
+    if (snap) this.piv.copy(p); else this.piv.lerp(p, ease(far || air > .3 ? 10 : 14)); const q = this.piv, ax = clamp(q.x, -lim, lim), az = clamp(q.z, -lim, lim), bx = -sx * D, bz = -cz * D;
+    // 靠牆：稍微縮短，再退到牆外並藏起那面房屋；太短的話會變成俯視，遠處的年獸和自己就放不進同一個畫面
+    let t = 1; if (bx > 0) t = min(t, (lim - ax) / bx); if (bx < 0) t = min(t, (-lim - ax) / bx); if (bz > 0) t = min(t, (lim - az) / bz); if (bz < 0) t = min(t, (-lim - az) / bz); const k = to('dist', clamp(t, .88, 1), t < this.dist ? 9 : 4), x = ax + bx * k, z = az + bz * k;
+    const y = 3.5 * (this.tall ? 1.22 : 1) + to('close', near, 5) * 1.2 + fat * 1.8 + air * 1.4 + this.over(q, bx * k, bz * k, dt) + to('peek', n && this.block(p, dx, dz) ? 1 : 0, 3);
+    // 沿著院牆走時往院內讓，避開屋簷
+    const mx = ARENA.half - 1.2 * max(0, 1 - abs(sx) * 1.6), mz = ARENA.half - 1.2 * max(0, 1 - abs(cz) * 1.6); this.v.set((clamp(x, -mx, mx) - x) * (1 - step(.3, .62, abs(sx))), 0, (clamp(z, -mz, mz) - z) * (1 - step(.3, .62, abs(cz)))); if (snap) this.side.copy(this.v); else this.side.lerp(this.v, ease(6)); this.camPos.set(x + this.side.x, y, z + this.side.z);
+    // 上下角度：年獸在畫面中間偏上（避開上方的時間和血量），自己在下方
+    const L = D * k, hi = atan2(y - 1.3 - fat, L + al), lo = atan2(y - .9 - q.y * .8, L), tilt = to('tilt', max(hi + (lo - hi) * (this.tall ? .4 : .28), lo - .25), 10), f = clamp(al * .5, 1.5, 7); this.look.set(q.x + sx * f, y - Math.tan(tilt) * (L + f), q.z + cz * f); this.snap = false; this.apply();
+  }
+  /** 年獸的背後鏡頭：往移動方向平順轉；正對鏡頭跑回來時不亂轉 */
   chase(dt, o) {
-    const a = o.a, p = o.group.position, nian = a.role === 'nian', free = !['fly', 'down'].includes(a.act), d = wrap(a.yaw - this.camYaw), sp = hypot(a.vx, a.vz);
-    if (this.snap) this.camYaw = a.yaw; else if (free && !this.hold && (sp > .4 || a.act === 'charge_warn' || a.act === 'charge')) this.camYaw = wrap(this.camYaw + sin(d) * (abs(d) > 2.6 ? .35 : 1) * dt * 2.1);
+    const a = o.a, p = o.group.position, d = wrap(a.yaw - this.camYaw), sp = hypot(a.vx, a.vz);
+    if (this.snap) this.camYaw = a.yaw; else if ((sp > .4 || a.act === 'charge_warn' || a.act === 'charge')) this.camYaw = wrap(this.camYaw + sin(d) * (abs(d) > 2.6 ? .35 : 1) * dt * 2.1);
     // 變澎時鏡頭退後、抬高，毛球才不會擋住整個畫面
     this.fat = this.snap ? 0 : (this.fat || 0) + ((a.act === 'puff' && a.actT < 1.3 ? 1 : 0) - (this.fat || 0)) * (1 - Math.exp(-(a.act === 'puff' ? 18 : 4) * dt)); const fat = this.fat;
-    const D = (nian ? 6.6 : 5.4) * (this.tall ? 1.22 : 1) * (1 + fat * .5), H = (nian ? 4.1 : 3.3) * (this.tall ? 1.25 : 1) + fat * 2.4, eye = (nian ? 1.25 : .95) - (this.tall ? .3 : 0), sx = sin(this.camYaw), cz = cos(this.camYaw), lim = ARENA.half - .15;
-    // 被撞飛很遠時鏡頭拉高、稍微退後，方向不轉，才看得到飛多遠又不會暈
-    const far = a.act === 'fly' && sp > 12; this.air = this.snap ? 0 : (this.air || 0) + ((far ? 1 : 0) - (this.air || 0)) * (1 - Math.exp(-(far ? 5 : 2.5) * dt)); const air = this.air;
+    const D = 6.6 * (this.tall ? 1.22 : 1) * (1 + fat * .5), H = 4.1 * (this.tall ? 1.25 : 1) + fat * 2.4, eye = 1.25 - (this.tall ? .3 : 0), sx = sin(this.camYaw), cz = cos(this.camYaw), lim = ARENA.half - .15;
     // 靠近院牆時先縮短、抬高；還不夠就退到牆外，並把擋住的那面房屋藏起來（hideWalls）
-    let t = 1; const ax = clamp(p.x, -lim, lim), az = clamp(p.z, -lim, lim), bx = -sx * D * (1 + air * .3), bz = -cz * D * (1 + air * .3); if (bx > 0) t = min(t, (lim - ax) / bx); if (bx < 0) t = min(t, (-lim - ax) / bx); if (bz > 0) t = min(t, (lim - az) / bz); if (bz < 0) t = min(t, (-lim - az) / bz); t = clamp(t, .62, 1);
-    this.dist += (t - this.dist) * (this.snap ? 1 : 1 - Math.exp(-(t < this.dist ? (far || air > .3 ? 5 : 16) : 4) * dt)); const k = min(t, this.dist), up = (1 - k) * (nian ? 2.2 : 2) + this.over(p, bx * k, bz * k, dt); this.v.set(ax + bx * k, H + up + air * 1.4, az + bz * k);
+    let t = 1; const ax = clamp(p.x, -lim, lim), az = clamp(p.z, -lim, lim), bx = -sx * D, bz = -cz * D; if (bx > 0) t = min(t, (lim - ax) / bx); if (bx < 0) t = min(t, (-lim - ax) / bx); if (bz > 0) t = min(t, (lim - az) / bz); if (bz < 0) t = min(t, (-lim - az) / bz); t = clamp(t, .62, 1);
+    this.dist += (t - this.dist) * (this.snap ? 1 : 1 - Math.exp(-(t < this.dist ? 16 : 4) * dt)); const k = min(t, this.dist), up = (1 - k) * 2.2 + this.over(p, bx * k, bz * k, dt); this.v.set(ax + bx * k, H + up, az + bz * k);
     // 沿著院牆走時鏡頭往院內讓，屋簷才不會佔掉半個畫面
     const mx = ARENA.half - 2.2 * max(0, 1 - abs(sx) * 1.6), mz = ARENA.half - 2.2 * max(0, 1 - abs(cz) * 1.6); if (abs(sx) < .62) this.v.x = clamp(this.v.x, -mx, mx); if (abs(cz) < .62) this.v.z = clamp(this.v.z, -mz, mz);
-    const f = this.snap ? 1 : 1 - Math.exp(-(far || air > .3 ? 10 : 14) * dt); this.camPos.lerp(this.v, f);
-    const ah = 2.6 * k + .5 - (1 - k) * 2.4; this.v.set(p.x + sx * ah, eye + (min(p.y, 2) * .5 * (1 - air) + p.y * .7 * air) - (1 - k) * .3, p.z + cz * ah); this.look.lerp(this.v, this.snap ? 1 : 1 - Math.exp(-(far || air > .3 ? 10 : 16) * dt)); this.snap = false; this.apply(dt);
+    const f = this.snap ? 1 : 1 - Math.exp(-14 * dt); this.camPos.lerp(this.v, f);
+    const ah = 2.6 * k + .5 - (1 - k) * 2.4; this.v.set(p.x + sx * ah, eye - (1 - k) * .3, p.z + cz * ah); this.look.lerp(this.v, this.snap ? 1 : 1 - Math.exp(-16 * dt)); this.snap = false; this.apply(dt);
   }
   /** 中央香爐擋在鏡頭和角色之間時，把鏡頭抬高越過它 */
-  over(p, bx, bz, dt) { let hit = 0; for (const b of ARENA.blocks) if ((b.h || 1) > 1.2) for (let i = 1; i <= 8; i++) if (abs(p.x + bx * i / 8 - b.x) < b.hx && abs(p.z + bz * i / 8 - b.z) < b.hz) hit = 1; this.lift = (this.lift || 0) + (hit * 1.7 - (this.lift || 0)) * (1 - Math.exp(-6 * dt)); return this.lift; }
+  over(p, bx, bz, dt) { this.lift = (this.lift || 0) + (this.block(p, bx, bz) * 1.7 - (this.lift || 0)) * (1 - Math.exp(-6 * dt)); return this.lift; }
+  /** 從 p 往 (bx,bz) 這一段有沒有被香爐擋住 */
+  block(p, bx, bz) { const n = Math.ceil(hypot(bx, bz) / .8); for (const b of ARENA.blocks) if ((b.h || 1) > 1.2) for (let i = 1; i <= n; i++) if (abs(p.x + bx * i / n - b.x) < b.hx && abs(p.z + bz * i / n - b.z) < b.hz) return 1; return 0; }
   /** 0 北 1 西 2 南 3 東：鏡頭到了那面房屋的簷下或外側就整面不畫 */
   hideWalls() { const S = this.map.userData.sides, p = this.camPos, L = ARENA.half - .05, h = [p.z < -L, p.x < -L, p.z > L, p.x > L]; for (let i = 0; i < 4; i++) for (const m of S[i]) m.visible = !h[i]; }
   apply() { this.hideWalls(); const s = this.fx.shake * this.fx.shake * .22; this.cam.position.copy(this.camPos); if (s > 0) { const t = this.fx.t * 60; this.cam.position.x += sin(t * 1.3) * s; this.cam.position.y += sin(t * 1.7) * s; } this.cam.lookAt(this.look); this.sun.target.position.set(this.look.x, 0, this.look.z); this.sun.position.set(this.look.x - 5, 11, this.look.z + 6); }

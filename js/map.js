@@ -74,8 +74,8 @@ export function buildMap() {
     const m = new T.Mesh(g, MAT[k]); m.name = 'map_' + key; m.matrixAutoUpdate = false; m.receiveShadow = grp < 5; root.add(m); if (grp < 4) root.userData.sides[grp].push(m);
   }
   // 院子外的地面：鏡頭退到牆外、房屋隱藏時才看得到
-  const far = new T.Mesh(new T.CircleGeometry(60, 24).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#5e5044' })); far.name = 'map_far'; far.position.y = -.06; root.add(far);
-  root.add(ground(H, W, LP), sky());
+  const floor = ground(H, W, LP), far = new T.Mesh(new T.PlaneGeometry(120, 120).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: floor.children[0].material.map, color: '#8d8276' })), fp = far.geometry.attributes; for (let i = 0; i < 4; i++) fp.uv.setXY(i, (fp.position.getX(i) + fp.position.getZ(i)) * .29, (fp.position.getX(i) - fp.position.getZ(i)) * .29); far.name = 'map_far'; far.position.y = -.06; root.add(far);
+  root.add(floor, sky());
   return root;
 
   function roof(F, eave, y0, L, W) {
