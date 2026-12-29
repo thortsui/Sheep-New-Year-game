@@ -49,7 +49,7 @@ function rocket() {
   tube(.17, .66, 0, A); for (const y of [-.2, .02]) tube(.176, .07, y, B); for (const y of [-.32, .32]) tube(.184, .03, y, AU); tube(.2, .03, .345, AU); tube(.2, .38, .55, A, .012); tube(.1, .1, -.38, '#5a0a0a', .13); tube(.026, .85, -.75, '#8a1a10');
   for (let i = 0; i < 4; i++) add(new T.BoxGeometry(.2, .24, .035).translate(.22, 0, 0).rotateY(i * PI / 2), B, -.28); return { geo: mergeGeometries(L), mat: new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false }) };
 }
-/** 炸開的羊毛絮：純白、扁扁一撮，沒有金色捲紋和火苗，和可撿的羊毛球分得出來 */
+/** 炸開的羊毛絮：扁扁一撮，放的時候才上色（大紅，少數金色），沒有金色捲紋和火苗，和可撿的羊毛球分得出來 */
 function tuft() { const L = []; for (const [x, y, z, r] of [[0, 0, 0, .2], [.18, .03, .05, .14], [-.17, .02, -.04, .15], [.04, .06, .16, .13], [-.03, .05, -.17, .12]]) L.push(new T.IcosahedronGeometry(r, 1).scale(1, .72, 1).translate(x, y, z)); const g = mergeGeometries(L); return { geo: paint(g, '#ffffff', .3), mat: new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }) }; }
 export const prop = n => made[n] ||= { cracker, rocket, tuft }[n]();
 
@@ -185,15 +185,15 @@ return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(
   gift(x, z) { const p = this.P; p.rglow.add(x, 1.5, z, { s0: 1, s1: 3, life: .3, hold: .3 }); p.rring.add(x, .08, z, { s0: .6, s1: 5.5, life: .5, color: '#ffe27a', pop: .8, hold: .35 }); p.rring.add(x, 1.35, z, { s0: .6, s1: 2.5, life: .36, color: '#fff6cc', rx: PI / 2 - .3, pop: .8, hold: .3 }); for (let i = this.n(26), n = i; i--;) { const a = i / n * 2 * PI, v = R(1.5, 5); p.rstar.add(x, R(.5, 1.5), z, { rz: R(0, 6), wz: R(-7, 7), vx: sin(a) * v, vz: cos(a) * v, vy: R(2, 7), g: 7, drag: 1, s0: R(.5, .9), s1: .3, life: R(.6, 1.1), color: pick(['#fff8d0', '#ffd84a', '#ffb81e']), hold: .6 }); } this.scraps(x, 1.1, z, 22, 4, 5); }
   /** 變澎的一圈羊毛：360 度往外噴，飛遠再慢慢飄下來。只是特效，撿不到 */
   woolRing(x, z, k = 1) {
-    const p = this.P, n = this.n(52), a0 = R(0, 6); for (let i = 0; i < n; i++) { const a = a0 + (i + R(-.4, .4)) / n * 2 * PI, far = i % 3, v = far ? R(12, 17) : R(6, 10), s = R(.9, 1.7); p.tuft.add(x + sin(a) * 1.3 * k, R(.7, 2.4) * k, z + cos(a) * 1.3 * k, { vx: sin(a) * v * k, vz: cos(a) * v * k, vy: far ? R(1, 3.2) : R(3.5, 6), g: far ? 2.1 : 3.4, drag: 2.3, s0: s * .5, s1: s, life: R(1.2, 2.1), hold: .6, pop: .12, floor: .08, rx: R(0, 6), ry: R(0, 6), wx: R(-7, 7), wy: R(-5, 5), wz: R(-7, 7) }); }
+    const p = this.P, n = this.n(52), a0 = R(0, 6); for (let i = 0; i < n; i++) { const a = a0 + (i + R(-.4, .4)) / n * 2 * PI, far = i % 3, v = far ? R(12, 17) : R(6, 10), s = R(.9, 1.7); p.tuft.add(x + sin(a) * 1.3 * k, R(.7, 2.4) * k, z + cos(a) * 1.3 * k, { vx: sin(a) * v * k, vz: cos(a) * v * k, vy: far ? R(1, 3.2) : R(3.5, 6), g: far ? 2.1 : 3.4, drag: 2.3, s0: s * .5, s1: s, color: pick(['#e5141c', '#e5141c', '#c40c18', '#ff3a2a', '#ffc23a']), life: R(1.2, 2.1), hold: .6, pop: .12, floor: .08, rx: R(0, 6), ry: R(0, 6), wx: R(-7, 7), wy: R(-5, 5), wz: R(-7, 7) }); }
     p.ring.add(x, .09, z, { s0: 2 * k, s1: 15 * k, life: .5, color: '#ffffff', k: 1.5, pop: .95, hold: .25 }); p.ring.add(x, 1.6, z, { s0: 2, s1: 9, life: .32, color: '#fff3d8', k: 1.3, pop: .95, hold: .2 }); p.glow.add(x, 1.7, z, { s0: 3, s1: 8.5, life: .2, color: '#fff3dc', k: .8, hold: .2 });
     for (let i = this.n(14), m = i; i--;) { const a = i / m * 2 * PI; p.smoke.add(x + sin(a) * 1.4, .3, z + cos(a) * 1.4, { vx: sin(a) * 8, vz: cos(a) * 8, vy: .5, drag: 3, s0: .7, s1: 1.7, life: R(.5, .8), ry: R(0, 6), color: '#ffffff', hold: .3 }); }
   }
   /** 動作一開始的小特效，看狀態變化放，每個人的畫面都會有 */
   begin(a, was) {
     const p = this.P, s = sin(a.yaw), c = cos(a.yaw);
-    if (a.act === 'butt') {   // 正前方 180 度：半圓的光從左掃到右，塵土沿著半圓往外噴
-      const k = scaleOf(a), r = NIAN.butt.r * k; p.sweep.add(a.x, .09, a.z, { ry: a.yaw, s0: r * .45, s1: r, life: .34, pop: .5, hold: .4, color: '#ffffff' }); p.sweep.add(a.x, .95 * k, a.z, { ry: a.yaw, s0: r * .4, s1: r * .96, life: .24, pop: .6, hold: .35, color: '#fff2cc' });
+    if (a.act === 'butt') {   // 正前方 180 度：按下就打到，所以整個半圓立刻閃一下，再從左掃到右；塵土沿著半圓往外噴
+      const k = scaleOf(a), r = NIAN.butt.r * k; p.sweep.add(a.x, .1, a.z, { ry: a.yaw, s0: r, s1: r, life: .13, hold: .5, color: '#ffffff' }); p.sweep.add(a.x, .09, a.z, { ry: a.yaw, s0: r * .7, s1: r, life: .34, pop: .4, hold: .4, color: '#ffffff' }); p.sweep.add(a.x, .95 * k, a.z, { ry: a.yaw, s0: r * .4, s1: r * .96, life: .24, pop: .6, hold: .35, color: '#fff2cc' });
       for (let i = this.n(13), n = i - 1; i--;) { const e = i / n, d = a.yaw + (.5 - e) * NIAN.butt.angle, u = sin(d), w = cos(d); p.foot.add(a.x + u * r * .6, .05, a.z + w * r * .6, { delay: e * .1, vx: u * 4 * k, vz: w * 4 * k, drag: 3, s0: .8 * k, s1: 2.6 * k, life: .45, ry: d, color: '#ffe6cc' }); p.rstar.add(a.x + u * r * .8, .7 * k, a.z + w * r * .8, { delay: e * .1, vx: u * 5 * k, vz: w * 5 * k, vy: R(1, 3), g: 8, s0: .5 * max(.7, k), s1: .2, life: .4, color: pick(HOT), rz: R(0, 6), hold: .4 }); }
     }
     else if (a.act === 'charge') { p.ring.add(a.x, .08, a.z, { s0: .8, s1: 5, life: .35, color: '#ffd68a', k: 1.4, pop: .9, hold: .3 }); for (let i = this.n(9); i--;) p.smoke.add(a.x - s * .8 + R(-.5, .5), .25, a.z - c * .8 + R(-.5, .5), { vx: -s * R(2, 7) + R(-2, 2), vz: -c * R(2, 7) + R(-2, 2), vy: R(.3, 1.8), drag: 2.6, s0: .5, s1: R(1, 1.7), life: R(.45, .8), ry: R(0, 6), color: '#fff0dc', hold: .3 }); }
@@ -227,7 +227,7 @@ return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(
         } else if (st) { this.last.delete(k); }
       }
       for (const a of f.actors) {
-        const o = this.st.get(a.id) || { act: a.act, ring: a.act === 'puff', air: 0 }; if (o.act !== a.act) { this.begin(a, o.act); o.act = a.act; o.ring = false; o.air = 0; } this.st.set(a.id, o); if (a.act !== 'puff') continue;
+        const o = this.st.get(a.id) || { act: a.act, ring: a.act === 'puff', air: 0 }; if (o.act !== a.act || (a.act === 'butt' && a.actT < o.t - .1)) { this.begin(a, o.act); /* 連續頂時動作名稱沒變，看時間有沒有重來 */ o.act = a.act; o.ring = false; o.air = 0; } o.t = a.actT; this.st.set(a.id, o); if (a.act !== 'puff') continue;
         if (!o.ring && a.actT >= PUFF.pop) { o.ring = true; this.woolRing(a.x, a.z, scaleOf(a)); }
         if (a.actT > PUFF.leak && (o.air -= dt) <= 0) { o.air = .045; const d = a.yaw + PI + sin(this.t * 31) * .9; const g = scaleOf(a); p.smoke.add(a.x + sin(d) * 1.1 * g, 1.2 * g, a.z + cos(d) * 1.1 * g, { vx: sin(d) * 6, vz: cos(d) * 6, vy: R(-.5, 1.5), drag: 2, s0: .3, s1: 1, life: .4, ry: R(0, 6), color: '#ffffff', hold: .2 }); }
       }

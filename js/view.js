@@ -4,7 +4,7 @@ import { loadAll, setDetail } from './view_assets.js';
 import { buildMap, SUN, LIGHT } from './map.js';
 import { Human, Nian } from './view_actors.js';
 import { Fx } from './fx.js';
-import { ARENA } from './config.js';
+import { ARENA, LOOK } from './config.js';
 import { SkyFire } from './sky_fire.js';
 import { Gifts } from './gift.js';
 import { scaleOf } from './sim.js';
@@ -83,10 +83,13 @@ export class View {
     // 上下角度：年獸在畫面中間偏上（避開上方的時間和血量），自己在下方
     const L = D * k, hi = atan2(y - 1.3 - fat, L + al), lo = atan2(y - .9 - q.y * .8, L), tilt = to('tilt', max(hi + (lo - hi) * (this.tall ? .4 : .28), lo - .25), 10), f = clamp(al * .5, 1.5, 7); this.look.set(q.x + sx * f, y - Math.tan(tilt) * (L + f), q.z + cz * f); this.snap = false; this.apply();
   }
-  /** 年獸的背後鏡頭：往移動方向平順轉；正對鏡頭跑回來時不亂轉 */
+  /** 年獸滑螢幕轉視角：只轉左右 */
+  spin(px) { this.camYaw = wrap(this.camYaw - px * LOOK.turn); }
+  /** 年獸的鏡頭：方向只由玩家滑動決定，放開就停在那裡，不會自動轉回背後；開局面向院子中央 */
   chase(dt, o) {
-    const a = o.a, p = o.group.position, d = wrap(a.yaw - this.camYaw), sp = hypot(a.vx, a.vz);
-    if (this.snap) this.camYaw = a.yaw; else if ((sp > .4 || a.act === 'charge_warn' || a.act === 'charge')) this.camYaw = wrap(this.camYaw + sin(d) * (abs(d) > 2.6 ? .35 : 1) * dt * 2.1);
+    const a = o.a, p = o.group.position, q = this.camPos, l = this.look; if (this.snap) this.camYaw = this.was = atan2(-p.x, -p.z);
+    // 轉動時鏡頭繞著自己轉（位置跟著一起轉），滑很快也不會從身上穿過去
+    const e = wrap(this.camYaw - this.was), es = sin(e), ec = cos(e); this.was = this.camYaw; if (e) for (const v of [q, l]) { const x = v.x - p.x, z = v.z - p.z; v.x = p.x + x * ec + z * es; v.z = p.z - x * es + z * ec; }
     // 變澎時鏡頭退後、抬高，毛球才不會擋住整個畫面
     const huge = clamp((o.k - 1) / 1.5, 0, 1), tiny = clamp((1 - o.k) * 2, 0, 1); this.fat = this.snap ? 0 : (this.fat || 0) + ((a.act === 'puff' && a.actT < 1.3 ? 1 + huge : huge * 1.25) - (this.fat || 0)) * (1 - Math.exp(-(a.act === 'puff' ? 18 : 4) * dt)); const fat = this.fat;
     const D = 6.6 * (this.tall ? 1.22 : 1) * (1 + fat * .5) * (1 - tiny * .16), H = 4.1 * (this.tall ? 1.25 : 1) * (1 - tiny * .16) + fat * 2.4, eye = 1.25 - (this.tall ? .3 : 0), sx = sin(this.camYaw), cz = cos(this.camYaw), lim = ARENA.half - .15;

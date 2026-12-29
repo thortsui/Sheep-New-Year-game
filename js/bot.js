@@ -67,7 +67,7 @@ function decide(sim, s, a, m) {
   // 想走卻一直在原地（推牆或左右猶豫）：換個方向走一下
   if (busy || m.sp < .3 || hyp(a.x - m.x, a.z - m.z) > .3) { m.x = a.x; m.z = a.z; m.still = m.t; } if (m.t - m.still > .6) { m.still = m.t; m.free = m.t + .7; m.esc = rnd(-Math.PI, Math.PI); m.around = 0; }
   if (!v.foes.length) { m.sp = 0; return; }
-  if (m.was === 'charge' || m.was === 'butt' || m.was === 'butt_warn') { if (!busy) { const c = m.crowd; if (chance((m.was === 'charge' ? P.restCharge : P.restButt) + c * P.crowdRest)) m.rest = m.t + rnd(...P.rest) * (1 + c * .4); } } m.was = a.act;
+  if (m.was === 'charge' || m.was === 'butt') { if (!busy) { const c = m.crowd; if (chance((m.was === 'charge' ? P.restCharge : P.restButt) + c * P.crowdRest)) m.rest = m.t + rnd(...P.rest) * (1 + c * .4); } } m.was = a.act;
   (a.role === 'nian' ? nian : human)(sim, s, a, m, v, busy); if (m.t < m.free) { m.go = steer(a, m, m.esc, v.warns, radius(a.role), () => .4); m.sp = 1; }
 }
 
@@ -89,9 +89,10 @@ function human(sim, s, a, m, v, busy) {
   m.go = steer(a, m, Math.atan2(x, z) + (hot.length ? 0 : m.wob), v.warns, HUMAN.r, pad); m.sp = hot.length || g || d < m.pref ? 1 : m.lazy ? .35 : .8;
   if (busy) return;
   // 技能：逃命衝刺 → 沖天炮 → 鞭炮
-  if (a.cd[0] <= 0 && (hot.some(q => q.dash) || (d < H.panic && t.act !== 'butt' && t.act !== 'stun' && can(0) && chance(.35)))) { if (sim.skill(a.id, 0, m.go)) { m.dir = m.go; return; } }
+  const near = Math.max(0, ((a.x - t.x) * t.vx + (a.z - t.z) * t.vz) / (d + .01));   // 牠往我這邊靠近的速度
+  if (a.cd[0] <= 0 && (hot.some(q => q.dash) || (d - near * H.brace < H.panic && t.act !== 'stun' && can(0) && chance(.35)))) { if (sim.skill(a.id, 0, m.go)) { m.dir = m.go; return; } }
   if (hot.length || t.act === 'puff') return; const slip = () => chance(H.slip) ? H.slipBy : 1;
-  const slow = hyp(t.vx, t.vz) < 1.5 || t.act === 'charge_warn' || t.act === 'butt_warn' || t.act === 'stun';
+  const slow = hyp(t.vx, t.vz) < 1.5 || t.act === 'charge_warn' || t.act === 'butt' || t.act === 'stun';
   if (can(2) && d > H.rocket[0] && d < H.rocket[1] && chance(slow ? .5 : .16) && clear(a, t, .3)) {
     const T = HUMAN.rocket.warn + d / HUMAN.rocket.speed, k = t.act === 'charge' || t.act === 'stun' ? 0 : rnd(...H.lead), px = t.x + t.vx * T * k, pz = t.z + t.vz * T * k; if (sim.skill(a.id, 2, Math.atan2(px - a.x, pz - a.z) + bell(H.miss * slip()))) return;
   }

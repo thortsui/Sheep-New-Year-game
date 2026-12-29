@@ -15,7 +15,7 @@
 <div id="labels" aria-hidden="true"></div>
 
 <div id="hud" hidden>
-  <div id="zone"><div id="stick"><i id="knob"></i></div></div>
+  <div id="zone"><div id="stick"><i id="knob"></i></div></div><div id="look" hidden></div>
   <div class="top"><div id="timer"><b>60</b></div><div id="foes"></div><div id="dizzy" hidden><b>暈眩中</b><i></i></div><div id="buff" hidden><b></b><span></span><i></i></div></div>
   <div id="skills"></div>
   <div id="aimpad" hidden><i></i></div><div id="acancel" hidden>取消</div>
@@ -50,11 +50,14 @@
   <section class="card who"><div class="head"><h2>玩家 <b id="pn"></b></h2><div id="npc"><h3>NPC</h3><div class="step"><button type="button" id="nminus" aria-label="減少 NPC 玩家">−</button><b id="nnum"></b><button type="button" id="nplus" aria-label="增加 NPC 玩家">＋</button></div></div><button type="button" id="bvol"></button></div><ul id="plist"></ul>
     <div id="pickbox"><h3>誰當年獸</h3><div id="modes" class="seg"><button type="button" data-m="volunteer">自願</button><button type="button" data-m="random">隨機</button><button type="button" data-m="manual">指定</button></div><h3>數量</h3><div id="counts" class="many"><button type="button" class="auto">自動</button><div class="step"><button type="button" class="less" aria-label="減少年獸">−</button><b></b><button type="button" class="more" aria-label="增加年獸">＋</button></div></div></div>
     <p id="ptip"></p><p id="ldev" class="dev"></p></section>
-  <footer><button type="button" id="bexit" class="ghost">離開</button><button type="button" id="bstart" class="big">開始遊戲</button></footer>
+  <footer><button type="button" id="bexit" class="ghost">離開</button><button type="button" id="bguide" class="ghost">玩法</button><button type="button" id="bstart" class="big">開始遊戲</button></footer>
 </main>
 
 <main id="result" hidden><section class="card"><h2 id="rtitle"></h2><p id="rsub"></p><div class="tbl"><table><thead><tr><th>名字</th><th>炸到</th><th>頂飛</th><th>羊毛</th></tr></thead><tbody id="rrows"></tbody></table></div><p id="rwait"></p><div class="row"><button type="button" id="bagain" class="big">重新開始</button><button type="button" id="bback" class="ghost">回等待室</button></div></section></main>
 
+<div id="guide" class="veil" role="dialog" aria-modal="true" aria-labelledby="gtitle" hidden><div class="card"><header><h2 id="gtitle">玩法</h2><p id="gstat" role="status"></p><button type="button" id="gclose" aria-label="關閉玩法">✕</button></header>
+  <div id="gtrack"></div><footer><button type="button" id="gprev" class="ghost">上一頁</button><div id="gdots" aria-hidden="true"></div><button type="button" id="gnext" class="big">下一頁</button></footer></div></div>
+<div id="brief" class="veil" role="dialog" aria-labelledby="btitle" aria-describedby="bgoal" hidden><div class="card"><div class="btext"><h2 id="btitle"></h2><p id="bgoal"></p><p id="bgift"></p><div id="bcount" aria-live="polite"></div></div><ul id="bpad" class="bpad"></ul></div></div>
 <div id="migrate" class="veil" hidden><div class="card"><h2 id="mhead">房主離開，正在選擇新的房主</h2><div class="ring"><b id="mleft">10</b></div><p id="mtext"></p></div></div>
 <div id="busy" class="veil" hidden><div class="card"><h2 id="btext">載入中</h2><div class="bar"><i id="bbar"></i></div><button type="button" id="bcancel" class="text" hidden>取消</button></div></div>
 <div id="ask" class="veil" hidden><div class="card"><h2 id="asktext">要離開房間嗎？</h2><div class="row"><button type="button" id="ano" class="big">繼續玩</button><button type="button" id="ayes" class="ghost">離開</button></div></div></div>

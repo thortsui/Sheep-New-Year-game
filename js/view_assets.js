@@ -40,18 +40,21 @@ const RED = {
   // 人物：少年橘色滾邊、煙火師藍綠上衣、舞獅武師橘背心、蜂炮金黃安全帽；臉和皮膚不動
   'hero_class_rocket_1/face': null, 'people_villager_firework/face': null, 'hero_class_lion_2/face': null, 'newyear_tw_beehiveman/face': null,
   hero_class_rocket_1: [red(30)], people_villager_firework: [red(190, .85, .95)], hero_class_lion_2: [red(28, 1.15, 1.45)], newyear_tw_beehiveman: [red(43, .95, 1.1)],
-  nian_sheep: [red(29, 1.05, 1.15)], wool_ball: AMBER, firework_box: [[-40, -9, .3, 36, 1.2, 1.1], red(186, .8, .95)], rocket: AMBER, fx_confetti: AMBER,
+  // 年獸羊：火焰毛和臉上的紋換成橘金；臉和腿調白，角和蹄維持金色。羊毛另外用 WOOLY 染紅
+  nian_sheep: [red(29, 1.05, 1.15), [21, 62, .45, 42, 1.05, 1.08], [15, 62, .1, 38, .4, 1.06]], wool_ball: AMBER, firework_box: [[-40, -9, .3, 36, 1.2, 1.1], red(186, .8, .95)], rocket: AMBER, fx_confetti: AMBER,
   // 四合院：牆裙土灰；門窗柱子（'*'）朱漆、燈籠亮紅、春聯和福字紅底金字
   'he_wall/stone': TAN, 'he_door/stone': TAN, 'he_screen/stone': TAN, 'he_win_glaze/stone': TAN,
   'couplets/paper': [red(2, 1.2, 1.05), [21, 65, .3, 45, .85, 1.9]], 'fu_sign/cloth': [red(2, 1.2, 1.1)], 'fu_sign/gold': [[0, 65, .2, 45, .85, 1.9]],
   'lantern_round/lamp': [red(1, 1.3, 1.1)], 'lantern_round/gold': null, 'lantern_palace/lamp': null, 'censer/paint': null, 'kumquat/gloss': null,
 };
 const s2l = v => v < .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, l2s = v => v < .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055;
+/** 大紅羊毛：模型裡米白色的毛（飽和度低）換成大紅，暗部也留住亮度才不會糊成黑色；金色渦紋和火焰毛飽和度高，不受影響 */
+const WOOLY = /^(nian_sheep|wool_ball|fx_wool_burst_\d)\/wool$/, wooly = x => { const v = .2 + .66 * x; return [v, v * .05, v * .09]; };
 function recolor(name, geos) {
   for (const k in geos) {
-    const id = name + '/' + k, rules = id in RED ? RED[id] : name in RED ? RED[name] : RED['*'], c = geos[k].attributes.color.array; if (!rules) continue;
+    const id = name + '/' + k, rules = id in RED ? RED[id] : name in RED ? RED[name] : RED['*'], c = geos[k].attributes.color.array, wool = WOOLY.test(id); if (!rules) continue;
     for (let i = 0; i < c.length; i += 3) {
-      const r = l2s(c[i]), g = l2s(c[i + 1]), b = l2s(c[i + 2]), x = Math.max(r, g, b), d = x - Math.min(r, g, b); if (d < .02) continue;
+      const r = l2s(c[i]), g = l2s(c[i + 1]), b = l2s(c[i + 2]), x = Math.max(r, g, b), d = x - Math.min(r, g, b); if (wool && x > .12 && d < x * .36) { wooly(x).forEach((v, j) => { c[i + j] = s2l(v); }); continue; } if (d < .02) continue;
       let h = 60 * (x === r ? (g - b) / d : x === g ? 2 + (b - r) / d : 4 + (r - g) / d); if (h > 180) h -= 360; const s = d / x, q = rules.find(q => h >= q[0] && h < q[1] && s >= q[2]); if (!q) continue;
       const S = Math.min(1, s * q[4]), V = Math.min(1, x * q[5]); for (let j = 0; j < 3; j++) { const t = ((q[3] + 360) / 60 + [5, 3, 1][j]) % 6; c[i + j] = s2l(V - V * S * Math.max(0, Math.min(t, 4 - t, 1))); }
     }

@@ -1,7 +1,7 @@
 // 所有可調的數值都在這裡。距離公尺、時間秒（NET 是毫秒）。
 // 【定】＝使用者決定，不可自行更改；其餘是建議值，可以調。規則說明見 docs/遊戲規格.md
 
-export const VERSION = '7';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
+export const VERSION = '8';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
 
 /** 場地：以原點為中心的正方形，角色中心可走 ±half。blocks 是障礙物（擋人、擋衝撞、擋沖天炮）；h 是畫面用的參考高度 */
 export const ARENA = {
@@ -40,7 +40,7 @@ export const NIAN = {
   r: 0.8, speed: HUMAN.speed * 1.5,   // 【定】一般人的 1.5 倍
   cd: [5, 0, 10],    // 【定】衝撞、頂、變澎
   charge: { warn: .55, dist: 9, time: 0.5, width: 2.2 },
-  butt: { warn: .18, total: .38, r: 2.4, angle: Math.PI },  // 【定】angle 是總張角：正前方 180 度（左右各 90 度）
+  butt: { total: .32, r: 2.4, angle: Math.PI },  // 【定】沒有前搖，按下立刻判定；total 是打完後收招的時間（不能走路、不能用技能），縮小時減半。【定】angle 是總張角：正前方 180 度（左右各 90 度）
   puff: { time: 1.5, r: 2, h: 3.4, push: [.1, 1.2], move: 0.55, back: { fly: .9, high: 2 } },   // r、h 是反彈的範圍與高度，push 是第幾秒到第幾秒會把 r 內的人彈開（脹開到漏氣前），move 是期間移動速度倍率，back 是彈回去的鞭炮
   safe: 0.6,         // 被炸到後的無敵時間
   push: { dist: 1.5, time: .18 },   // 【定】被炸到扣血時往後推幾公尺；time 是幾秒內推完
@@ -81,7 +81,7 @@ export const BOT = {
   human: {
     see: { lag: [.3, .5], react: [.3, .65], behind: .35, miss: .32, focus: 2 },   // 一般人自己的眼力，意思和上面同名的一樣（上面那組給年獸用）。年獸血量變少後調弱成普通玩家：反應慢、常漏看
     slip: .2, slipBy: 3,   // 出手時手滑的機率、手滑時誤差變成幾倍
-    keep: [4.5, 8], safe: 5.5, panic: 3.2, space: 3, woolFar: 6, greedy: .3, lazy: .3,   // 想保持的距離、多遠算安全、多近會衝刺逃、和同伴的間隔、撿羊毛
+    keep: [4.5, 8], safe: 5.5, panic: 3.2, brace: .15, space: 3, woolFar: 6, greedy: .3, lazy: .3,   // 想保持的距離、多遠算安全、多近會衝刺逃、年獸正在靠近時提早幾秒的距離就逃（頂沒有預警，只能看牠靠近）、和同伴的間隔、撿羊毛
     gift: .75, giftFar: 7,   // 每次換心情時想不想撿紅包的機率、多遠以內才去撿
     wait: [[.5, 2.3], [.5, 2.4], [.5, 2.4]], dashOut: .55,                                // 冷卻好了之後幾秒內才用；用衝刺躲預警的機率
     rocket: [4, 13], lead: [.2, 1.4], miss: .8, punish: .4, wild: .12, turns: .3,      // 沖天炮距離、提前量、角度誤差；年獸停下來時／移動時每次考慮丟鞭炮的機率；同伴每有一顆在天上就少丟多少
@@ -97,6 +97,9 @@ export const BOT = {
 };
 /** 自動取的名字，後面接號碼：沒填名字的真人、電腦玩家（NPC）；沒填名字的真人當年獸的那一局叫羊獸 */
 export const AUTO = { human: '玩家', npc: '電腦', nian: '羊獸' };
+
+/** 年獸滑螢幕轉視角：手指每滑 1 像素（CSS 像素，直式橫式一樣長）轉幾弧度。.0095＝滑 330 像素轉半圈 */
+export const LOOK = { turn: .0095 };
 
 export const NET = {
   proto: 1, prefix: 'thortsui-sheepyear-',

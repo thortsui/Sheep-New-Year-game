@@ -1,0 +1,23 @@
+// 教學頁：訪客加入自動跳一次、關閉、再開、房主開始時自動關、換房主不重跳；電腦模式三種角色加再玩一局，開場約 3 秒。假網路，約 60 秒。PW=<playwright-core 資料夾> node tests/view_guide.mjs
+import { open, sizes, outside, finish } from './view_env.mjs'; const fails = [];
+await Promise.all(sizes.map(async ([w, h]) => {
+  const { p, tag, shot, ms, done } = await open({ w, h }), ok = (v, t) => { console.log(tag, v ? '通過' : '失敗', t); if (!v) fails.push(`${tag} ${t}`); }, vis = i => p.isVisible(i), fit = async n => { const o = await outside(p); ok(!o.length, `${n}沒有超出畫面 ${o}`); };
+  const long = () => p.evaluate(() => [...document.querySelectorAll('.gpage')].map(e => e.scrollHeight - e.clientHeight).filter(v => v > 1));
+  try {
+    // 電腦模式：開始到開打約 3 秒，角色照實際分到的
+    for (const role of ['nian', 'human', 'random']) {
+      await p.tap('#bsolo'); await p.tap(`#sroles [data-r=${role}]`); const go = async (n, b) => {
+        const t = Date.now(); await p.tap(b); await p.waitForFunction(() => sheep.guide.brief, null, { timeout: 5000 }); await ms(500); const me = await p.evaluate(() => sheep.s.room.players.find(q => q.id === sheep.s.me).role); ok(await vis('#brief') && (await p.textContent('#btitle')).includes(me === 'nian' ? '年獸' : '一般人') && (role === 'random' || role === me), `${n} 顯示自己的角色`); ok(/^[123]$/.test(await p.textContent('#bcount')), n + ' 倒數'); ok(await p.evaluate(() => !sheep.input.on), n + ' 顯示時不能操作'); await fit(n); await shot('開場_' + n);
+        await p.waitForFunction(() => sheep.s.room.phase === 'play', null, { timeout: 6000 }); const d = Date.now() - t; ok(Math.abs(d - 3000) < 700, `${n} 開場 ${d} 毫秒`); await ms(60); ok(!await vis('#brief') && await p.evaluate(() => sheep.input.on && sheep.input.id === null && sheep.input.eye === null), n + ' 開打後能操作');
+      };
+      await go(role, '#sstart'); await p.evaluate(() => sheep.s.sim.finish('human')); await p.waitForFunction(() => sheep.s.room.phase === 'result'); await ms(200); await go(role + '再一局', '#bagain'); await p.tap('#bmenu'); await p.tap('#ayes'); await ms(300);
+    }
+    // 房主：不自動跳，按鈕打得開
+    await p.evaluate(async () => { const N = await import('./js/net.js'), X = await import('./js/session.js'), net = new N.FakeNet({ delay: 20 }); window.NET = net; window.X = X; SHEEP_TEST.transport = net.transport(); }); await p.tap('#bhost'); await p.waitForFunction('sheep.s?.room'); await ms(400); ok(!await vis('#guide'), '房主不自動跳'); await fit('等待室'); await p.tap('#bguide'); ok(await vis('#guide'), '房主按得開'); await p.keyboard.press('Escape'); ok(!await vis('#guide'), 'Esc 關閉'); await p.tap('#bexit'); await p.tap('#ayes'); await ms(500);
+    // 訪客
+    const code = await p.evaluate(async () => { const mk = name => X.createSession({ name, transport: NET.transport(), store: null }); window.H = mk('房主'); await H.host(); window.G = mk('朋友'); await G.join(H.code); H.setPick({ mode: 'manual', ids: [H.me] }); return H.code; }); await p.fill('#code', code); await p.tap('#bjoin'); await p.waitForFunction('sheep.s?.room?.players.length===3'); await ms(500); ok(await vis('#guide'), '訪客加入自動跳'); ok((await p.textContent('#gstat')).includes('3 人') && (await p.textContent('#gstat')).includes('等房主'), '看得到人數'); const L = await long(); ok(!L.length, '每一頁都不用捲動 ' + L);
+    for (let i = 0; i < 4; i++) { ok(await p.evaluate(() => sheep.guide.page) === i, '第 ' + (i + 1) + ' 頁'); await shot('玩法_' + (i + 1)); await fit('玩法' + (i + 1)); await p.tap('#gnext'); await ms(600); } ok(!await vis('#guide'), '最後一頁按知道了就關'); await p.evaluate(() => H.addBots(2)); await ms(400); ok(!await vis('#guide'), '名單更新不重跳'); await p.tap('#bguide'); ok(await vis('#guide'), '訪客再打開'); await p.evaluate(() => H.start()); await p.waitForFunction(() => sheep.s.room.phase === 'countdown'); await ms(150); ok(!await vis('#guide') && !await vis('#brief'), '房主開始就自動關'); await p.waitForFunction(() => sheep.s.room.phase === 'play', null, { timeout: 8000 }); ok(await p.evaluate(() => sheep.input.on), '關掉後能操作'); await p.evaluate(() => H.sim.finish('nian')); await p.waitForFunction(() => sheep.s.room.phase === 'result'); await p.evaluate(() => H.toLobby()); await p.waitForFunction(() => sheep.s.room.phase === 'lobby'); await ms(400); ok(!await vis('#guide'), '回等待室不重跳'); await p.evaluate(() => H.leave()); await p.waitForFunction(() => !document.querySelector('#migrate').hidden, null, { timeout: 8000 }); await p.waitForFunction(() => document.querySelector('#migrate').hidden, null, { timeout: 16000 }); await ms(400); ok(!await vis('#guide'), '換房主不重跳');
+  } catch (e) { fails.push(tag + ' ' + e.stack.slice(0, 500)); await shot('失敗'); }
+  fails.push(...(await done()).map(b => tag + ' 主控台 ' + b));
+}));
+finish('教學頁測試', fails);

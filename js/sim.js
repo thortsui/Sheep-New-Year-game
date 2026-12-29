@@ -3,7 +3,7 @@
 import { ARENA, GAME, HUMAN, NIAN, KNOCK, WOOL, GIFT, nianHp, coolScale } from './config.js';
 
 export const DT = 1 / GAME.tick;
-export const ACTS = ['idle', 'run', 'charge_warn', 'charge', 'butt_warn', 'butt', 'puff', 'dash', 'throw', 'rocket_warn', 'rocket', 'fly', 'down', 'dead', 'stun'];
+export const ACTS = ['idle', 'run', 'charge_warn', 'charge', 'butt', 'puff', 'dash', 'throw', 'rocket_warn', 'rocket', 'fly', 'down', 'dead', 'stun'];
 const FREE = new Set(['idle', 'run', 'throw', 'puff']);      // 這些動作期間可以走路
 const PHASES = ['countdown', 'play', 'end'], G = 18, TAU = Math.PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, hyp = Math.hypot;
@@ -67,12 +67,11 @@ const fan = a => a.buff === 'triple' ? [0, -GIFT.spread, GIFT.spread] : [0];
 /** 目前所有的攻擊預警。side＝發動攻擊的一方。late＝往前推幾秒 */
 export function warnsOf(st, late = 0) {
   const out = [], W = (id, side, shape, x, z, yaw, t, dur, o) => out.push({ id, side, shape, x, z, yaw, len: 0, width: 0, r: 0, angle: 0, t: Math.min(t, dur), dur, ...o });
-  const R = HUMAN.rocket, C = NIAN.charge, B = NIAN.butt;
+  const R = HUMAN.rocket, C = NIAN.charge;
   for (const a of st.actors) {
     const q = rateOf(a), k = scaleOf(a), t = a.actT / q + late, cw = C.warn / q;
     if (a.act === 'charge_warn') W('a' + a.id, 'nian', 'line', a.ax, a.az, a.yaw, t, cw, { len: C.dist, width: C.width * k });
     else if (a.act === 'charge') W('a' + a.id, 'nian', 'line', a.ax, a.az, a.yaw, cw, cw, { len: C.dist, width: C.width * k });
-    else if (a.act === 'butt_warn') W('a' + a.id, 'nian', 'fan', a.x, a.z, a.yaw, t, B.warn / q, { r: B.r * k, angle: B.angle });
     else if (a.act === 'rocket_warn') for (const [i, o] of fan(a).entries()) W('a' + a.id + (i ? '-' + i : ''), 'human', 'line', a.x, a.z, wrap(a.yaw + o), t, R.warn, { len: R.range, width: R.width * (a.buff === 'huge' ? GIFT.huge : 1) });
   }
   for (const s of st.shots) {
@@ -124,7 +123,7 @@ export class Sim {
     const act = (n) => { a.act = n; a.actT = 0; a.ax = a.x; a.az = a.z; }, at = { x: a.x, y: 0, z: a.z, id: a.id, by: a.id, yaw: a.yaw };
     a.cd[i] = cdMax(a.role, s.humans, a.buff)[i];
     if (a.role === 'nian') {
-      if (i === 0) { act('charge_warn'); a.pushT = 0; } else if (i === 1) act('butt_warn'); else { act('puff'); this.emit('puff', at); }
+      if (i === 0) { act('charge_warn'); a.pushT = 0; } else if (i === 1) { act('butt'); this.butt(a, at); } else { act('puff'); this.emit('puff', at); }
     } else if (i === 0) { act('dash'); this.emit('dash', at); }
     else if (i === 1) {
       const T = HUMAN.throw; act('throw'); this.emit('throw', at);
@@ -172,9 +171,7 @@ export class Sim {
     else if (a.act === 'charge') {
       const C = NIAN.charge, d = C.dist / C.time * Math.min(dt * q, C.time - a.actT + dt * q), x = a.x, z = a.z; const stop = slide(a, sx * d, cz * d, wallR(a.role, a.buff)); this.ram(a, x, z);
       if (T >= C.time || (stop && hyp(a.x - x, a.z - z) < d * .5)) go('idle');
-    } else if (a.act === 'butt_warn') {
-      if (T >= NIAN.butt.warn) { go('butt'); this.emit('butt', p); for (const h of s.actors) if (h.role === 'human') { const dx = h.x - a.x, dz = h.z - a.z, d = hyp(dx, dz); if (d <= NIAN.butt.r * k && (d < .3 || Math.abs(wrap(Math.atan2(dx, dz) - a.yaw)) <= NIAN.butt.angle / 2 + 1e-4)) this.knock(h, a, a.yaw, 'butt'); } }
-    } else if (a.act === 'butt') { if (T >= NIAN.butt.total - NIAN.butt.warn) go('idle'); }
+    } else if (a.act === 'butt') { if (T >= NIAN.butt.total) go('idle'); }
     else if (a.act === 'stun') { if (T >= NIAN.push.time + NIAN.stun.time) go('idle'); }
     else if (a.act === 'dash') { const D = HUMAN.dash, d = D.dist / D.time * Math.min(dt, D.time - a.actT + dt); slide(a, sx * d, cz * d, HUMAN.r); if (T >= D.time) go('idle'); }
     else if (a.act === 'rocket_warn') {
@@ -187,6 +184,8 @@ export class Sim {
     } else if (a.act === 'down') { if (T >= HUMAN.down) { go('idle'); a.inv = HUMAN.safe; } }
     a.vx = (a.x - ox) / dt; a.vz = (a.z - oz) / dt;
   }
+  /** 頂：按下的那一刻就打正前方半圓，之後只剩收招 */
+  butt(a, at) { const r = NIAN.butt.r * scaleOf(a); this.emit('butt', at); for (const h of this.s.actors) if (h.role === 'human') { const dx = h.x - a.x, dz = h.z - a.z, d = hyp(dx, dz); if (d <= r && (d < .3 || Math.abs(wrap(Math.atan2(dx, dz) - a.yaw)) <= NIAN.butt.angle / 2 + 1e-4)) this.knock(h, a, a.yaw, 'butt'); } }
   /** 衝撞這一步掃過的範圍 */
   ram(n, x, z) {
     const dx = n.x - x, dz = n.z - z, L = dx * dx + dz * dz || 1e-9;
@@ -245,7 +244,7 @@ export class Sim {
     if (n.act !== 'charge_warn' && n.act !== 'charge') { const dx = n.x - p.x, dz = n.z - p.z, fx = by ? by.x : q.x, fz = by ? by.z : q.z; n.pushT = NIAN.push.time; n.pushYaw = wrap(hyp(dx, dz) > .25 ? Math.atan2(dx, dz) : q.kind === 'rocket' ? q.yaw : Math.atan2(n.x - fx, n.z - fz)); this.stun(n); }
     if (n.hp <= 0) { n.hp = 0; n.act = 'dead'; n.actT = 0; n.buff = ''; n.buffT = n.pushT = n.calmT = 0; n.vx = n.vz = 0; this.emit('dead', { x: n.x, y: 0, z: n.z, id: n.id, by: by ? by.id : 0 }); }
   }
-  /** 後退後暈一下：不能走路和用技能，正在做的「頂」會中斷。calmT 是還要幾秒才能再暈，免得人多時一直動不了 */
+  /** 後退後暈一下：不能走路和用技能，正在收招的「頂」會中斷（那一下已經打出去了）。calmT 是還要幾秒才能再暈，免得人多時一直動不了 */
   stun(n) { const S = NIAN.stun; if (!S.time || (n.act === 'stun' ? !S.again : n.calmT > 0)) return; n.act = 'stun'; n.actT = 0; n.calmT = NIAN.push.time + S.time + S.immune; this.emit('stun', { x: n.x, y: 1, z: n.z, id: n.id, by: 0 }); }
   drop(n) { const s = this.s, a = this.rnd() * TAU, d = WOOL.near + this.rnd() * (WOOL.far - WOOL.near), w = { x: n.x, z: n.z }; slide(w, Math.sin(a) * d, Math.cos(a) * d, .4); w.id = this.id(); if (s.wools.length >= WOOL.max) s.wools.shift(); s.wools.push({ id: w.id, x: w.x, z: w.z }); this.emit('wool', { x: w.x, y: 0, z: w.z, id: w.id, by: n.id, fx: n.x, fz: n.z }); }
   pick() { const s = this.s; if (!s.wools.length) return; s.wools = s.wools.filter(w => { const h = s.actors.find(a => a.role === 'human' && a.act !== 'fly' && a.act !== 'down' && hyp(a.x - w.x, a.z - w.z) <= WOOL.pick); if (!h) return true; h.wool++; this.emit('pickup', { x: w.x, y: .3, z: w.z, id: w.id, by: h.id }); return false; }); }
@@ -276,7 +275,7 @@ const ANG = 10000;
 const BUFFS = ['', 'cool', 'reset', 'big', 'small', 'refresh', 'triple', 'huge'];
 /** 完整狀態 → ArrayBuffer。12 人約 0.5～0.9 KB、30 人約 1.3～2.5 KB，新房主可以直接用它接續 */
 export function pack(s) {
-  const w = new W(64 + s.actors.length * 48 + s.shots.length * 24 + s.wools.length * 8 + s.gifts.length * 8); w.u8(3); w.u8(s.round); w.u32(s.t); w.u8(PHASES.indexOf(s.phase)); w.u16(s.pre * 1000); w.u16(s.left * 1000); w.u8(s.humans); w.u32(s.seed); w.u16(s.next); w.u8(s.winner ? s.winner === 'nian' ? 1 : 2 : 0);
+  const w = new W(64 + s.actors.length * 48 + s.shots.length * 24 + s.wools.length * 8 + s.gifts.length * 8); w.u8(4); w.u8(s.round); w.u32(s.t); w.u8(PHASES.indexOf(s.phase)); w.u16(s.pre * 1000); w.u16(s.left * 1000); w.u8(s.humans); w.u32(s.seed); w.u16(s.next); w.u8(s.winner ? s.winner === 'nian' ? 1 : 2 : 0);
   w.u8(s.actors.length); for (const a of s.actors) { w.u8(a.id); w.u8((a.role === 'nian' ? 1 : 0) | ACTS.indexOf(a.act) << 1); w.i16(a.x * 1000); w.i16(a.y * 1000); w.i16(a.z * 1000); w.i16(wrap(a.yaw) * ANG); w.i16(a.vx * 1000); w.i16(a.vy * 1000); w.i16(a.vz * 1000); w.u8(a.hp); w.u8(a.hpMax); for (const c of a.cd) w.u16(c * 1000); w.u16(a.actT * 1000); w.u16(a.inv * 1000); w.i16(a.ax * 1000); w.i16(a.az * 1000); w.i8(a.mx * 127); w.i8(a.mz * 127); w.u16(a.ack); w.u8(Math.min(255, a.hits)); w.u8(Math.min(255, a.knocks)); w.u8(Math.min(255, a.wool)); w.u8(BUFFS.indexOf(a.buff)); w.u16(a.buffT * 1000); if (a.role === 'nian') { w.u16(a.pushT * 1000); w.i16(a.pushYaw * ANG); w.u16(a.calmT * 1000); } }
   w.u16(s.shots.length); for (const q of s.shots) { w.u16(q.id); w.u8(q.owner); w.u8(q.by); w.u8((q.kind === 'rocket' ? 1 : 0) | (q.reflected ? 2 : 0) | (q.big ? 4 : 0)); w.i16(q.x * 1000); w.i16(q.z * 1000); w.u16(q.t * 1000); if (q.kind === 'rocket') { w.i16(q.yaw * ANG); w.u16(q.gone * 1000); } else { w.u16(q.y0 * 1000); w.i16(q.tx * 1000); w.i16(q.tz * 1000); w.u16(q.high * 1000); w.u16(q.dur * 1000); } }
   w.u8(s.wools.length); for (const o of s.wools) { w.u16(o.id); w.i16(o.x * 1000); w.i16(o.z * 1000); }
@@ -285,7 +284,7 @@ export function pack(s) {
 /** 格式不對回傳 null */
 export function unpack(b) {
   try {
-    const r = new R(b); if (r.u8() !== 3) return null; const s = { round: r.u8(), t: r.u32(), phase: PHASES[r.u8()], pre: r.u16() / 1000, left: r.u16() / 1000, humans: r.u8(), seed: r.u32(), next: r.u16(), winner: [null, 'nian', 'human'][r.u8()], actors: [], shots: [], wools: [], gifts: [] }, m = () => r.i16() / 1000, u = () => r.u16() / 1000; if (!s.phase) return null;
+    const r = new R(b); if (r.u8() !== 4) return null; const s = { round: r.u8(), t: r.u32(), phase: PHASES[r.u8()], pre: r.u16() / 1000, left: r.u16() / 1000, humans: r.u8(), seed: r.u32(), next: r.u16(), winner: [null, 'nian', 'human'][r.u8()], actors: [], shots: [], wools: [], gifts: [] }, m = () => r.i16() / 1000, u = () => r.u16() / 1000; if (!s.phase) return null;
     let n = r.u8(); if (n > GAME.maxPlayers) return null; while (n--) { const id = r.u8(), f = r.u8(), act = ACTS[f >> 1]; if (!act) return null; s.actors.push({ id, role: f & 1 ? 'nian' : 'human', act, x: m(), y: m(), z: m(), yaw: r.i16() / ANG, vx: m(), vy: m(), vz: m(), hp: r.u8(), hpMax: r.u8(), cd: [u(), u(), u()], actT: u(), inv: u(), ax: m(), az: m(), mx: r.i8() / 127, mz: r.i8() / 127, ack: r.u16(), hits: r.u8(), knocks: r.u8(), wool: r.u8(), buff: BUFFS[r.u8()] || '', buffT: u(), pushT: f & 1 ? u() : 0, pushYaw: f & 1 ? r.i16() / ANG : 0, calmT: f & 1 ? u() : 0 }); }
     n = r.u16(); while (n--) { const q = { id: r.u16(), owner: r.u8(), by: r.u8() }, f = r.u8(); q.kind = f & 1 ? 'rocket' : 'cracker'; q.reflected = !!(f & 2); q.big = !!(f & 4); q.x = m(); q.z = m(); q.t = u(); if (f & 1) Object.assign(q, { yaw: r.i16() / ANG, gone: u(), range: HUMAN.rocket.range, y0: 0, tx: 0, tz: 0, high: 0, dur: 1 }); else Object.assign(q, { y0: u(), tx: m(), tz: m(), high: u(), dur: u(), yaw: 0, gone: 0, range: 0 }); s.shots.push(q); }
     n = r.u8(); while (n--) s.wools.push({ id: r.u16(), x: m(), z: m() });
