@@ -20,7 +20,12 @@ function materials() {
   MAT.gold = S({ roughness: .38, metalness: .25, emissive: '#5a3208', emissiveIntensity: .5 }, 'clay', null, .3);
   MAT.glow = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(1.5, 1.15, .8) }); MAT.lamp = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(1.3, 1, .8) });
   MAT.body = S({ roughness: .8 }, 'cloth', null, .55); MAT.wool = S({ roughness: .95 }, 'knit', null, .8); MAT.horn = S({ roughness: .7 }, 'fur', null, .5); MAT.prop = S({ roughness: .7 }, 'paper', null, .35);
-  MAT.puff = new T.MeshLambertMaterial({ vertexColors: true, emissive: '#5a2f1c', emissiveIntensity: .6 }); MAT.fx = new T.MeshBasicMaterial({ vertexColors: true });
+  MAT.puff = new T.MeshLambertMaterial({ vertexColors: true, emissive: '#5a2f1c', emissiveIntensity: .6 }); MAT.flat = new T.MeshBasicMaterial({ vertexColors: true }); MAT.fx = new T.MeshBasicMaterial({ vertexColors: true });
+}
+/** 烤光用：材質本身的顏色乘上底圖的平均色（遠看看不出底圖的紋路） */
+export function flat(m) {
+  const c = m.color.clone().multiplyScalar(1 - (m.metalness || 0)); if (!m.map) return c; const k = document.createElement('canvas'), N = k.width = k.height = 32, x = k.getContext('2d'); x.drawImage(m.map.image, 0, 0, N, N); const d = x.getImageData(0, 0, N, N).data, s = [0, 0, 0];
+  for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) s[j] += s2l(d[i + j] / 255) / (N * N); return c.multiply(new T.Color(...s));
 }
 /** 低畫質時拿掉法線貼圖 */
 export function setDetail(on) { for (const m of [...Object.values(MAT), ...faceMats]) if (m.nmap) { const v = on ? m.nmap : null; if (m.normalMap !== v) { m.normalMap = v; m.needsUpdate = true; } } }

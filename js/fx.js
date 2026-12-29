@@ -2,6 +2,7 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { one, MAT } from './view_assets.js';
+import { bake } from './map.js';
 import { ARENA, HUMAN, NIAN } from './config.js';
 import { pose } from './sim.js';
 
@@ -130,7 +131,8 @@ const PAPER = ['#e8141a', '#ffc23a', '#ffc23a', '#ff9320', '#ff9320', '#fff6e0']
 export class Fx {
   constructor(scene) {
     this.scene = scene; this.t = 0; this.shake = 0; this.show = []; this.st = new Map(); const add = new T.MeshBasicMaterial({ vertexColors: true, blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false }), P = (n, mat, cap, o) => new Pool(scene, one(n), mat, cap, o); this.P = {}; const p = this.P;
-    p.smoke = P('fx_smoke_puff', MAT.puff, 70); p.foot = P('fx_dust_foot', MAT.puff, 36); p.trail = P('fx_dust_trail', MAT.puff, 10); p.wool1 = P('fx_wool_burst_1', MAT.wool, 5); p.wool2 = P('fx_wool_burst_2', MAT.wool, 5); p.wool3 = P('fx_wool_burst_3', MAT.wool, 5);
+    const puff = (n, cap) => new Pool(scene, bake(one(n).clone(), MAT.puff, true), MAT.flat, cap); p.smoke = puff('fx_smoke_puff', 70); p.foot = puff('fx_dust_foot', 36); p.trail = puff('fx_dust_trail', 10);   // 煙和揚塵：光烤進頂點色
+    p.wool1 = P('fx_wool_burst_1', MAT.wool, 5); p.wool2 = P('fx_wool_burst_2', MAT.wool, 5); p.wool3 = P('fx_wool_burst_3', MAT.wool, 5);
     p.spark = P('fx_spark_spray', add, 24, { dim: true }); p.confetti = new Pool(scene, shreds(one('fx_confetti')), new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 10); p.rspark = new Pool(scene, rays(), faded({ vertexColors: true, side: T.DoubleSide }), 24, { fade: true, order: 5 }); p.lines = P('fx_speed_lines', add, 12, { dim: true }); p.tunnel = P('fx_speed_tunnel', add, 6, { dim: true });
     for (let i = 1; i < 4; i++) p['wind' + i] = P('fx_wind_dash_' + i, add, 12, { dim: true }); const fw = faded({ vertexColors: true, side: T.DoubleSide }); for (const n of FW) p[n] = new Pool(scene, paint(one('fx_fw_' + n).clone(), '#ffffff'), fw, 8, { fade: true });   // 傍晚的天空很亮，煙火用一般混色和飽和的顏色才看得清楚
     const quad = new T.PlaneGeometry(1, 1), glow = new T.MeshBasicMaterial({ map: radial([[0, '#fff'], [.25, 'rgba(255,235,200,.85)'], [.6, 'rgba(255,170,90,.25)'], [1, 'rgba(0,0,0,0)']]), blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false });

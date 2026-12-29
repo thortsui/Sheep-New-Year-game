@@ -1,13 +1,28 @@
 // 方形四合院：四面房屋圍著院子，掛滿年節裝飾。所有靜態物件依材質合併，裝飾也併進去，不另外增加繪製次數。
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { get, MAT } from './view_assets.js';
+import { get, MAT, flat } from './view_assets.js';
 import { ARENA } from './config.js';
 
 const GLOW = new T.Color('#ff9f5c');
 /** 夕陽的方位只寫在這裡。disc＝天空畫的太陽，light＝打光的方向：同一個方位，光抬高一點，影子才不會長到蓋住半個院子 */
 const sunAt = (deg, up) => { const a = deg * Math.PI / 180, e = up * Math.PI / 180; return new T.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); };
 export const SUN = { disc: sunAt(-34, 13), light: sunAt(-34, 25) };
+/** 天光與夕陽的顏色和強度。即時打光（view.js）和烤進頂點色的遠景、煙霧共用這一份 */
+export const LIGHT = { sky: '#ffe4cc', ground: '#c48e62', hemi: 2.05, sun: '#ffad4e', power: 7.6 };
+/** 把天光、夕陽和材質顏色直接算進頂點色，之後用 MAT.flat 畫，不必每格算光。只給不接收影子的東西用。
+    spin＝會水平亂轉的東西：夕陽取轉一圈的平均，不然亮面會跟著轉 */
+export function bake(g, mat, spin = false) {
+  const c = g.attributes.color, n = g.attributes.normal, a = flat(mat), d = mat.isMeshBasicMaterial, sky = new T.Color(LIGHT.sky), gnd = new T.Color(LIGHT.ground), sun = new T.Color(LIGHT.sun), em = mat.emissive ? mat.emissive.clone().multiplyScalar(mat.emissiveIntensity) : new T.Color(0, 0, 0), L = SUN.light, l = new T.Color();
+  for (let i = 0; i < c.count; i++) {
+    if (d) l.setRGB(1, 1, 1); else {
+      const x = n.getX(i), y = n.getY(i), z = n.getZ(i); let k = 0; if (spin) { const h = Math.hypot(x, z) * Math.hypot(L.x, L.z); for (let j = 0; j < 16; j++) k += Math.max(0, y * L.y + h * Math.cos(j * Math.PI / 8)) / 16; } else k = Math.max(0, x * L.x + y * L.y + z * L.z);
+      l.copy(gnd).lerp(sky, .5 + .5 * y).multiplyScalar(LIGHT.hemi / Math.PI); const s = k * LIGHT.power / Math.PI; l.r += sun.r * s; l.g += sun.g * s; l.b += sun.b * s;
+    }
+    c.setXYZ(i, c.getX(i) * a.r * l.r + em.r, c.getY(i) * a.g * l.g + em.g, c.getZ(i) * a.b * l.b + em.b);
+  }
+  return g;
+}
 const rnd = (s => () => (s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0, (s >>> 0) / 4294967296))(20271);
 
 export function buildMap() {
@@ -72,14 +87,17 @@ export function buildMap() {
   group = 5; put('bg_guanyin', mtx(0, -.5, -34, 0, 1.75)); put('bg_shizi', mtx(-33, -.5, -12, 1.1, 1.5)); put('bg_gulou', mtx(32, -.5, -8, -1.2, 1.45)); put('bg_shizi', mtx(12, -.5, 34, 3.3, 1.45)); put('bg_guanyin', mtx(-24, -.5, 30, 2.4, 1.3));
 
   // 燈籠的暖光直接烤進頂點色，不用點光源
-  const LP = lamps.map(m => new T.Vector3().setFromMatrixPosition(m)).filter(p => p.y < 3), v = new T.Vector3(), near = [];
+  const LP = lamps.map(m => new T.Vector3().setFromMatrixPosition(m)).filter(p => p.y < 3), v = new T.Vector3(), fars = {};
   root.userData.sides = [[], [], [], []]; root.userData.high = [];
   for (const key in by) {
     const [k, grp] = key.split('|'), g = mergeGeometries(by[key]); by[key].forEach(x => x.dispose()); const p = g.attributes.position, c = g.attributes.color;
     if (grp === '5') for (let i = 0; i < p.count; i++) c.setXYZ(i, c.getX(i) * 1.15, c.getY(i) * 1.1, c.getZ(i) * 1.1);
     else if (k !== 'glow' && k !== 'lamp' && grp !== '6') for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); let e = 0; for (const L of LP) { const d = (v.x - L.x) ** 2 + (v.z - L.z) ** 2 + (v.y - L.y - .4) ** 2; if (d < 9) e += 1 / (1 + d * 1.6); } e = Math.min(1.5, e * 1.25); const ao = .62 + .38 * Math.min(1, v.y / .9 + .25); c.setXYZ(i, c.getX(i) * ao * (1 + e * GLOW.r), c.getY(i) * ao * (1 + e * GLOW.g), c.getZ(i) * ao * (1 + e * GLOW.b)); }
-    const m = new T.Mesh(g, MAT[k]); m.name = 'map_' + key; m.matrixAutoUpdate = false; m.receiveShadow = grp < 5; root.add(m); if (grp < 4) root.userData.sides[grp].push(m); if (grp === '6') root.userData.high.push(m);
+    if (grp > 4) { bake(g, MAT[k]); g.deleteAttribute('normal'); g.deleteAttribute('uv'); (fars[grp] ||= []).push(g); continue; }
+    const m = new T.Mesh(g, MAT[k]); m.name = 'map_' + key; m.matrixAutoUpdate = false; m.receiveShadow = true; root.add(m); if (grp < 4) root.userData.sides[grp].push(m);
   }
+  // 牆外樓閣和高空燈串：光已經烤進頂點色，各合成一個物件畫完
+  for (const grp in fars) { const m = new T.Mesh(mergeGeometries(fars[grp]), MAT.flat); fars[grp].forEach(g => g.dispose()); m.name = 'map_flat|' + grp; m.matrixAutoUpdate = false; root.add(m); if (grp === '6') root.userData.high.push(m); }
   // 院子外的地面：鏡頭退到牆外、房屋隱藏時才看得到
   const floor = ground(H, W, LP), far = new T.Mesh(new T.PlaneGeometry(120, 120).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: floor.children[0].material.map, color: '#8d8276' })), fp = far.geometry.attributes; for (let i = 0; i < 4; i++) fp.uv.setXY(i, (fp.position.getX(i) + fp.position.getZ(i)) * .29, (fp.position.getX(i) - fp.position.getZ(i)) * .29); far.name = 'map_far'; far.position.y = -.06; root.add(far);
   root.add(floor, sky(), halos(), casters());

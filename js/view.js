@@ -1,7 +1,7 @@
 // 畫面主體：場景、角色、鏡頭、自動畫質。只讀 session 給的狀態，不改遊戲規則。
 import * as T from 'three';
 import { loadAll, setDetail } from './view_assets.js';
-import { buildMap, SUN } from './map.js';
+import { buildMap, SUN, LIGHT } from './map.js';
 import { Human, Nian } from './view_actors.js';
 import { Fx } from './fx.js';
 import { ARENA } from './config.js';
@@ -16,7 +16,7 @@ export class View {
     this.canvas = canvas; this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); this.r.toneMapping = T.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.1; this.r.shadowMap.type = T.PCFShadowMap; this.r.shadowMap.enabled = true; this.r.info.autoReset = false;
     const s = this.scene = new T.Scene(); s.fog = new T.Fog('#f0a868', 30, 150); s.background = new T.Color('#f2b27a'); this.cam = new T.PerspectiveCamera(56, 1, .15, 240);
     // 黃昏：夕陽在西北邊低低的，方向和天空畫的太陽一致（map.js 的 SUN）。陰影相機固定罩住整個院子，長影才不會在邊緣被切斷，也不會隨鏡頭抖動
-    s.add(new T.HemisphereLight('#ffe4cc', '#c48e62', 2.05)); const d = this.sun = new T.DirectionalLight('#ffad4e', 7.6); d.position.copy(SUN.light).multiplyScalar(40); d.shadow.mapSize.set(1024, 1024); const c = d.shadow.camera; c.left = -20; c.right = 20; c.bottom = -10; c.top = 11; c.near = 8; c.far = 72; d.shadow.normalBias = .04; d.shadow.bias = -.0008; s.add(d, d.target);
+    s.add(new T.HemisphereLight(LIGHT.sky, LIGHT.ground, LIGHT.hemi)); const d = this.sun = new T.DirectionalLight(LIGHT.sun, LIGHT.power); d.position.copy(SUN.light).multiplyScalar(40); d.shadow.mapSize.set(1024, 1024); const c = d.shadow.camera; c.left = -20; c.right = 20; c.bottom = -10; c.top = 11; c.near = 8; c.far = 72; d.shadow.normalBias = .04; d.shadow.bias = -.0008; s.add(d, d.target);
     this.actors = new Map(); this.camYaw = 0; this.camPos = new T.Vector3(0, 6, 12); this.look = new T.Vector3(0, 1, 0); this.dist = 5; this.snap = true; this.level = 2; this.lock = false; this.ms = 16.7; this.n = 0; this.sum = 0; this.good = 0; this.cap = 3; this.orbit = 0; this.mode = 'menu'; this.follow = null; this.v = new T.Vector3(); this.fr = new T.Frustum(); this.pm = new T.Matrix4(); this.piv = new T.Vector3(); this.side = new T.Vector3(); this.turn = 0; this.prey = null; this.preyT = 0; this.soft = 0; this.sp = new T.Sphere(new T.Vector3(), 2.6);
     canvas.addEventListener('webglcontextlost', e => e.preventDefault()); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200));
   }
