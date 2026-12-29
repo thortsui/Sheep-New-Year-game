@@ -110,12 +110,12 @@ else if(shape<1.5){float r=length(p),a=abs(atan(p.x,p.y));d=max(r-h.x,(a-ang*.5)
 else{float r=length(p);d=r-h.x;f=r/h.x;s=max(smoothstep(.09,.05,abs(p.x)),smoothstep(.09,.05,abs(p.y)))*step(r,h.x*.32)+smoothstep(.07,.03,abs(r-h.x*.32));}
 if(d>0.)discard;float edge=smoothstep(-.17,-.09,d),fill=step(f,k),pulse=.5+.5*sin(time*18.);
 vec3 c=mix(mix(vec3(1.,.31,.0),vec3(1.,.55,.01),fill),mix(vec3(.01,.12,.62),vec3(.03,.34,1.),fill),man);c=mix(c,mix(vec3(1.,.95,.5),vec3(.75,.95,1.),man),edge*(.55+.45*pulse));c=mix(c,mix(vec3(1.,.8,.2),vec3(.3,.75,1.),man),s*.5);
-float al=.7+.18*fill+.12*s;al=max(al,edge*.95);gl_FragColor=vec4(c,al);
+float al=.7+.18*fill+.12*s;al=max(al,edge*.95);float rim=smoothstep(-.075,-.05,d)*(1.-man);c=mix(c,vec3(.16,.02,.0),rim);gl_FragColor=vec4(c,al);
 #include <colorspace_fragment>
 }` });
     const o = new T.Mesh(this.geo, m); o.frustumCulled = false; o.visible = false; o.renderOrder = 2; this.scene.add(o); this.L.push(o); return o;
   }
-  /** 只畫 frame().warns 給的；年獸的是亮橘黃，一般人的是藍色 */
+  /** 只畫 frame().warns 給的；年獸的是亮橘黃（傍晚的地面也是金黃色，所以最外圈加一條深褐細線），一般人的是藍色 */
   set(warns, t) {
     warns.forEach((w, i) => {
       const o = this.L[i] || this.make(), u = o.material.uniforms, k = w.dur ? min(1, w.t / w.dur) : 1; o.visible = true; o.rotation.y = w.yaw || 0; u.man.value = w.side === 'human' ? 1 : 0; u.k.value = k; u.time.value = t; u.ang.value = w.angle || 1;
@@ -126,13 +126,13 @@ float al=.7+.18*fill+.12*s;al=max(al,edge*.95);gl_FragColor=vec4(c,al);
   }
 }
 
-const PAPER = ['#e8141a', '#ffc23a', '#ffc23a', '#ff9320', '#ff9320', '#fff6e0'], HOT = ['#fff6c8', '#ffe04a', '#ffc21e', '#ff9a14'], FW = ['peony', 'willow', 'palm', 'ring', 'burst', 'heart'];
+const PAPER = ['#e8141a', '#ffc23a', '#ffc23a', '#ff9320', '#ff9320', '#fff6e0'], HOT = ['#fff6c8', '#ffe04a', '#ffc21e', '#ff9a14'], FWC = ['#e8141a', '#1f6cf0', '#fff4d0', '#12a452', '#e8287e', '#8a34e8'], FW = ['peony', 'willow', 'palm', 'ring', 'burst', 'heart'];
 export class Fx {
   constructor(scene) {
     this.scene = scene; this.t = 0; this.shake = 0; this.show = []; this.st = new Map(); const add = new T.MeshBasicMaterial({ vertexColors: true, blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false }), P = (n, mat, cap, o) => new Pool(scene, one(n), mat, cap, o); this.P = {}; const p = this.P;
     p.smoke = P('fx_smoke_puff', MAT.puff, 70); p.foot = P('fx_dust_foot', MAT.puff, 36); p.trail = P('fx_dust_trail', MAT.puff, 10); p.wool1 = P('fx_wool_burst_1', MAT.wool, 5); p.wool2 = P('fx_wool_burst_2', MAT.wool, 5); p.wool3 = P('fx_wool_burst_3', MAT.wool, 5);
     p.spark = P('fx_spark_spray', add, 24, { dim: true }); p.confetti = new Pool(scene, shreds(one('fx_confetti')), new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 10); p.rspark = new Pool(scene, rays(), faded({ vertexColors: true, side: T.DoubleSide }), 24, { fade: true, order: 5 }); p.lines = P('fx_speed_lines', add, 12, { dim: true }); p.tunnel = P('fx_speed_tunnel', add, 6, { dim: true });
-    for (let i = 1; i < 4; i++) p['wind' + i] = P('fx_wind_dash_' + i, add, 12, { dim: true }); for (const n of FW) p[n] = P('fx_fw_' + n, add, 8, { dim: true });
+    for (let i = 1; i < 4; i++) p['wind' + i] = P('fx_wind_dash_' + i, add, 12, { dim: true }); const fw = faded({ vertexColors: true, side: T.DoubleSide }); for (const n of FW) p[n] = new Pool(scene, paint(one('fx_fw_' + n).clone(), '#ffffff'), fw, 8, { fade: true });   // 傍晚的天空很亮，煙火用一般混色和飽和的顏色才看得清楚
     const quad = new T.PlaneGeometry(1, 1), glow = new T.MeshBasicMaterial({ map: radial([[0, '#fff'], [.25, 'rgba(255,235,200,.85)'], [.6, 'rgba(255,170,90,.25)'], [1, 'rgba(0,0,0,0)']]), blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
     const ring = new T.MeshBasicMaterial({ map: radial([[0, 'rgba(0,0,0,0)'], [.62, 'rgba(0,0,0,0)'], [.84, '#fff'], [.94, 'rgba(255,190,120,.5)'], [1, 'rgba(0,0,0,0)']]), blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
     p.glow = new Pool(scene, quad, glow, 150, { mode: 'face', dim: true, order: 4 }); p.ring = new Pool(scene, quad.clone().rotateX(-PI / 2), ring, 16, { dim: true, order: 3 });
@@ -189,7 +189,7 @@ return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(
   finale(n = 16, onBang) { for (let i = 0; i < n; i++) { const a = R(0, 2 * PI), d = R(9, 20); this.firework(sin(a) * d, cos(a) * d, R(8, 14), i * .42 + R(0, .3), onBang); } }
   update(dt, cam, frame) {
     this.t += dt; this.shake = max(0, this.shake - dt * 2.6); const p = this.P;
-    for (let i = this.show.length - 1; i >= 0; i--) { const s = this.show[i]; if ((s.t += dt) < 0) continue; s.y += s.v * dt; if ((s.tr -= dt) <= 0) { s.tr = .03; p.glow.add(s.x, s.y, s.z, { s0: .7, s1: .2, life: .4, color: '#ffc27a', hold: 0 }); } if (s.y >= s.h) { this.show.splice(i, 1); const w = p[s.n], o = { ry: R(0, 6), k: 1.5, hold: .35, vy: -.3, life: 1.7, pop: .35 }; w.add(s.x, s.h, s.z, { ...o, s0: .5, s1: R(3.2, 4.6), rx: R(-.3, .3) }); w.add(s.x, s.h, s.z, { ...o, s0: .3, s1: 2.2, delay: .06, life: 1.3, ry: R(0, 6), color: '#ffd9a0' }); p.glow.add(s.x, s.h, s.z, { s0: 3, s1: 14, life: .5, color: '#ff9a50', k: .9, hold: .1 }); for (let j = this.n(14); j--;) { const a = R(0, 2 * PI), e = R(-.6, 1), v = R(3, 7); p.glow.add(s.x, s.h, s.z, { vx: sin(a) * v, vz: cos(a) * v, vy: e * v, g: 3, drag: .9, s0: .6, s1: .3, life: R(1, 1.9), color: pick(['#ffd27a', '#ff8a4a', '#ff5a4a', '#fff0c0']), k: 1.3 }); } s.bang?.(s); } }
+    for (let i = this.show.length - 1; i >= 0; i--) { const s = this.show[i]; if ((s.t += dt) < 0) continue; s.y += s.v * dt; if ((s.tr -= dt) <= 0) { s.tr = .03; p.glow.add(s.x, s.y, s.z, { s0: .7, s1: .2, life: .4, color: '#ffc27a', hold: 0 }); } if (s.y >= s.h) { this.show.splice(i, 1); const w = p[s.n], o = { ry: R(0, 6), color: FWC[this.fwc = (this.fwc + 1 || 0) % FWC.length], hold: .35, vy: -.3, life: 1.7, pop: .35 }; w.add(s.x, s.h, s.z, { ...o, s0: .5, s1: R(3.2, 4.6), rx: R(-.3, .3) }); w.add(s.x, s.h, s.z, { ...o, s0: .3, s1: 2.2, delay: .06, life: 1.3, ry: R(0, 6), color: '#fff8e0' }); p.glow.add(s.x, s.h, s.z, { s0: 3, s1: 14, life: .5, color: '#ff9a50', k: .35, hold: .1 }); for (let j = this.n(14); j--;) { const a = R(0, 2 * PI), e = R(-.6, 1), v = R(3, 7); p.rstar.add(s.x, s.h, s.z, { vx: sin(a) * v, vz: cos(a) * v, vy: e * v, g: 3, drag: .9, s0: .6, s1: .3, life: R(1, 1.9), color: pick(['#ffffff', '#ff5a1a', '#e01a14', '#fff6d0']) }); } s.bang?.(s); } }
     const f = frame; this.cr.begin(); this.ro.begin(); this.wo.begin();
     if (f) {
       for (const s of f.shots) {

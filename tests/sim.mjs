@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim, DT, speedOf, landing, warnsOf, seenBy, pack, unpack, packInput, unpackInput, cdMax, pose } from '../js/sim.js';
 import { botThink } from '../js/bot.js';
 import { ARENA, HUMAN, NIAN, suggestNian, nianHp, coolScale } from '../js/config.js';
-import { cleanName } from '../js/session.js';
+import { cleanName, blankName, saveName, loadName } from '../js/session.js';
 let n = 0, bad = 0; const test = (t, f) => { try { f(); n++; console.log('  通過', t); } catch (e) { bad++; console.log('✗ 失敗', t, '\n', e.message, e.stack.split('\n')[2]); } };
 /** ids 1.. 是年獸，10.. 是一般人；直接放到指定位置並跳過倒數 */
 const make = (nians, humans) => { const P = [...nians.map((_, i) => ({ id: i + 1, role: 'nian' })), ...humans.map((_, i) => ({ id: i + 10, role: 'human' }))], s = Sim.create(P, 7); s.s.phase = 'play'; s.s.pre = 0; nians.forEach((p, i) => Object.assign(s.actor(i + 1), { x: p[0], z: p[1], yaw: p[2] ?? 0 })); humans.forEach((p, i) => Object.assign(s.actor(i + 10), { x: p[0], z: p[1], yaw: p[2] ?? 0 })); return s; };
@@ -86,5 +86,10 @@ test('序列化：JSON 完全一致；精簡格式每個欄位都保留，接續
   assert.equal(unpack(new ArrayBuffer(9)), null);
 });
 test('輸入格式', () => { const o = unpackInput(packInput(70000, .5, -1, 3)); assert.equal(o.seq, 70000 & 65535); near(o.mx, .5, .01); near(o.yaw, 3, .001); assert.equal(unpackInput(new ArrayBuffer(8)), null); assert.equal(unpackInput('x'), null); });
+test('沒填名字：空白算沒填、太長不算；不存自動名字，清空就忘掉', () => {
+  for (const v of ['', '  ', '　\u200b', undefined]) assert.equal(blankName(v), true); for (const v of ['小明', '一二三四五六七八九', 'x'.repeat(300)]) assert.equal(blankName(v), false);
+  const m = new Map(), old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'); Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) } });
+  try { assert.equal(saveName('小明'), '小明'); assert.equal(loadName(), '小明'); saveName('一二三四五六七八九'); assert.equal(loadName(), '小明'); assert.equal(saveName(''), null); assert.equal(m.size, 0); assert.equal(loadName(), ''); } finally { if (old) Object.defineProperty(globalThis, 'localStorage', old); else delete globalThis.localStorage; }
+});
 test('名字驗證', () => { assert.equal(cleanName('  小明 '), '小明'); assert.equal(cleanName(''), null); assert.equal(cleanName('　 \u200b'), null); assert.equal(cleanName('一二三四五六七八'), '一二三四五六七八'); assert.equal(cleanName('一二三四五六七八九'), null); assert.equal(cleanName('a\u202eb\nc'), 'abc'); assert.equal(cleanName('<b>'), '<b>'); assert.equal(cleanName(5), null); assert.equal(cleanName('🐑🐑'), '🐑🐑'); });
 console.log(`\n規則測試：${n} 通過、${bad} 失敗`); process.exit(bad ? 1 : 0);

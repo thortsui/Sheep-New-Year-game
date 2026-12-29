@@ -1,7 +1,7 @@
 // 畫面主體：場景、角色、鏡頭、自動畫質。只讀 session 給的狀態，不改遊戲規則。
 import * as T from 'three';
 import { loadAll, setDetail } from './view_assets.js';
-import { buildMap } from './map.js';
+import { buildMap, SUN } from './map.js';
 import { Human, Nian } from './view_actors.js';
 import { Fx } from './fx.js';
 import { ARENA } from './config.js';
@@ -13,9 +13,10 @@ const LEVELS = [{ dpr: .75, shadow: 0, detail: false, fire: 0 }, { dpr: 1, shado
 
 export class View {
   constructor(canvas) {
-    this.canvas = canvas; this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); this.r.toneMapping = T.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.12; this.r.shadowMap.type = T.PCFShadowMap; this.r.shadowMap.enabled = true; this.r.info.autoReset = false;
-    const s = this.scene = new T.Scene(); s.fog = new T.Fog('#64403a', 28, 100); s.background = new T.Color('#2a1c2c'); this.cam = new T.PerspectiveCamera(56, 1, .15, 240);
-    s.add(new T.HemisphereLight('#ffdfc6', '#987a66', 1.7)); const d = this.sun = new T.DirectionalLight('#ffe3bd', 2.5); d.position.set(-5, 11, 6); d.shadow.mapSize.set(1024, 1024); const c = d.shadow.camera; c.left = c.bottom = -11; c.right = c.top = 11; c.near = 1; c.far = 34; d.shadow.normalBias = .03; d.shadow.bias = -.0006; s.add(d, d.target);
+    this.canvas = canvas; this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); this.r.toneMapping = T.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.1; this.r.shadowMap.type = T.PCFShadowMap; this.r.shadowMap.enabled = true; this.r.info.autoReset = false;
+    const s = this.scene = new T.Scene(); s.fog = new T.Fog('#f0a868', 30, 150); s.background = new T.Color('#f2b27a'); this.cam = new T.PerspectiveCamera(56, 1, .15, 240);
+    // 黃昏：夕陽在西北邊低低的，方向和天空畫的太陽一致（map.js 的 SUN）。陰影相機固定罩住整個院子，長影才不會在邊緣被切斷，也不會隨鏡頭抖動
+    s.add(new T.HemisphereLight('#ffe4cc', '#c48e62', 2.05)); const d = this.sun = new T.DirectionalLight('#ffad4e', 7.6); d.position.copy(SUN.light).multiplyScalar(40); d.shadow.mapSize.set(1024, 1024); const c = d.shadow.camera; c.left = -20; c.right = 20; c.bottom = -10; c.top = 11; c.near = 8; c.far = 72; d.shadow.normalBias = .04; d.shadow.bias = -.0008; s.add(d, d.target);
     this.actors = new Map(); this.camYaw = 0; this.camPos = new T.Vector3(0, 6, 12); this.look = new T.Vector3(0, 1, 0); this.dist = 5; this.snap = true; this.level = 2; this.lock = false; this.ms = 16.7; this.n = 0; this.sum = 0; this.good = 0; this.cap = 3; this.orbit = 0; this.mode = 'menu'; this.follow = null; this.v = new T.Vector3(); this.fr = new T.Frustum(); this.pm = new T.Matrix4(); this.piv = new T.Vector3(); this.side = new T.Vector3(); this.turn = 0; this.prey = null; this.preyT = 0; this.soft = 0; this.sp = new T.Sphere(new T.Vector3(), 2.6);
     canvas.addEventListener('webglcontextlost', e => e.preventDefault()); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200));
   }
@@ -49,7 +50,9 @@ export class View {
     this.fx.update(dt, this.cam, frame); this.fx.shadows(sh, frame?.wools);
     if (mode === 'follow' && this.actors.has(me)) { const o = this.actors.get(me); if (o.kind === 'nian') this.chase(dt, o); else this.track(dt, o); } else this.circle(dt, mode, me);
     this.fire.update(dt, atan2(this.look.x - this.camPos.x, this.look.z - this.camPos.z), LEVELS[this.level].fire, this.map.userData.halo.px.value);
-    this.cam.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); for (const o of this.actors.values()) { this.sp.center.copy(o.group.position); this.sp.center.y += 1 + (o.puff || 0); this.sp.radius = 2.6 + (o.puff || 0) * 1.2; o.group.visible = this.fr.intersectsSphere(this.sp); }
+    this.cam.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); for (const o of this.actors.values()) { this.sp.center.copy(o.group.position); this.sp.center.y += 1 + (o.puff || 0); this.sp.radius = 2.6 + (o.puff || 0) * 1.2; let on = this.fr.intersectsSphere(this.sp);
+      // 人在畫面外、長影子還在畫面內時也要畫，影子才不會突然不見
+      if (!on && this.sun.castShadow) { const h = (o.kind === 'nian' ? 2.4 : 1.7) + o.group.position.y, L = h / SUN.light.y / 2; this.sp.center.set(o.group.position.x - SUN.light.x * L, 0, o.group.position.z - SUN.light.z * L); this.sp.radius = L * .9 + .6; on = this.fr.intersectsSphere(this.sp); } o.group.visible = on; }
   }
   /** 一般人的鏡頭要對準哪隻年獸：最近的活年獸。別隻要明顯更近才換，換過 1 秒內不再換，兩隻差不多近時才不會來回跳 */
   target(dt, p) {
@@ -97,7 +100,7 @@ export class View {
   block(p, bx, bz) { const n = Math.ceil(hypot(bx, bz) / .8); for (const b of ARENA.blocks) if ((b.h || 1) > 1.2) for (let i = 1; i <= n; i++) if (abs(p.x + bx * i / n - b.x) < b.hx && abs(p.z + bz * i / n - b.z) < b.hz) return 1; return 0; }
   /** 0 北 1 西 2 南 3 東：鏡頭到了那面房屋的簷下或外側就整面不畫 */
   hideWalls() { const S = this.map.userData.sides, O = this.map.userData.halo, p = this.camPos, L = ARENA.half - .05, h = [p.z < -L, p.x < -L, p.z > L, p.x > L]; for (let i = 0; i < 4; i++) { for (const m of S[i]) m.visible = !h[i]; O.on[i] = h[i] ? 0 : 1; } const up = p.y < 7.3; O.on[6] = up ? 1 : 0; for (const m of this.map.userData.high) m.visible = up; O.px.value = this.r.domElement.height * this.cam.projectionMatrix.elements[5] / 2; }
-  apply() { this.hideWalls(); const s = this.fx.shake * this.fx.shake * .22; this.cam.position.copy(this.camPos); if (s > 0) { const t = this.fx.t * 60; this.cam.position.x += sin(t * 1.3) * s; this.cam.position.y += sin(t * 1.7) * s; } this.cam.lookAt(this.look); this.sun.target.position.set(this.look.x, 0, this.look.z); this.sun.position.set(this.look.x - 5, 11, this.look.z + 6); }
+  apply() { this.hideWalls(); const s = this.fx.shake * this.fx.shake * .22; this.cam.position.copy(this.camPos); if (s > 0) { const t = this.fx.t * 60; this.cam.position.x += sin(t * 1.3) * s; this.cam.position.y += sin(t * 1.7) * s; } this.cam.lookAt(this.look); }
   /** 選單、旁觀、結算用的環繞鏡頭 */
   circle(dt, mode, me) {
     this.orbit += dt * (mode === 'result' ? .16 : .07); let cx = 0, cz = 0, r = 9.8, h = 3.6, ly = 1.6; const f = this.actors.get(me);

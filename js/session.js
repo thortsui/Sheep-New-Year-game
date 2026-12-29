@@ -5,7 +5,7 @@
 // - epoch 是「第幾任房主」。交棒就加一；兩個房主碰到時，epoch 大的留下（一樣大就看 id 小的），另一個變成一般玩家。
 // - 快照就是完整狀態，每個人手上都有；人選照房主廣播的效能分數排，所以大家算出來一樣。
 // - 房號只是別名，新房主在背景接手；權杖由房間密碼 sid 算出，同房的人才能接手。
-import { VERSION, ARENA, GAME, NET, BOT, NPC_NAMES, suggestNian } from './config.js';
+import { VERSION, ARENA, GAME, NET, BOT, AUTO, suggestNian } from './config.js';
 import { Sim, DT, pack, unpack, packInput, unpackInput, pose, advance, warnsOf, seenBy, cdMax, speedOf, walk, isFree, wrap } from './sim.js';
 import { botThink } from './bot.js';
 import { NetError, WHY, Bucket, Timeline, peerTransport, offlineTransport, wait, hex, newCode, okCode, okAddr, parse, b64, unb64, hash } from './net.js';
@@ -18,12 +18,16 @@ const noop = () => { }, clock = () => performance.now(), num = (v, a, b) => type
 /** 整理名字：去掉控制字元、隱形字元、改變文字方向的字元，頭尾空白；1～8 個字。不合格回傳 null */
 export function cleanName(v) {
   if (typeof v !== 'string' || v.length > 200) return null;
-  const s = v.normalize('NFC').replace(/[\p{Cc}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u3164\uffa0\u115f\u1160]/gu, '').replace(/\s+/g, ' ').replace(/\p{M}{3,}/gu, '').trim(), l = [...s];
+  const s = strip(v), l = [...s];
   return l.length >= 1 && l.length <= 8 ? s : null;
 }
+const strip = v => v.normalize('NFC').replace(/[\p{Cc}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u3164\uffa0\u115f\u1160]/gu, '').replace(/\s+/g, ' ').replace(/\p{M}{3,}/gu, '').trim();
+/** 名字欄等於沒填（空的，或只有空白和隱形字元）：由房主自動取名 */
+export const blankName = v => typeof v !== 'string' || (v.length <= 200 && !strip(v));
 const local = k => { try { return globalThis[k] || null; } catch { return null; } };
 export const loadName = () => { try { return cleanName(local('localStorage').getItem('sheepName')) || ''; } catch { return ''; } };
-export const saveName = v => { const n = cleanName(v); try { n && local('localStorage').setItem('sheepName', n); } catch { } return n; };
+/** 存自己取的名字；沒填就清掉以前存的，下次名字欄還是空白。自動取的名字不可以存進來 */
+export const saveName = v => { const n = cleanName(v); try { if (n) local('localStorage').setItem('sheepName', n); else if (blankName(v)) local('localStorage').removeItem('sheepName'); } catch { } return n; };
 /** 網址裡的房號（掃 QR Code 進來）；沒有就回傳 null */
 export const codeFromUrl = (search = location.search) => { const c = new URLSearchParams(search).get('room'); return okCode(c) ? c : null; };
 export const linkFor = code => (typeof location === 'undefined' ? '' : location.origin + location.pathname) + '?room=' + code;
@@ -101,10 +105,10 @@ export class Session {
     if (this.isHost) return !this.hold && this.begin_(true);
     const p = this.p(this.me); this.put(this.wire, { k: 'ready', v: !(p && p.ready) }); return true;
   }
-  toLobby() { if (!this.isHost) return this.fail('host'); const R = this.R; if (R.phase === 'lobby') return true; R.phase = 'lobby'; R.result = null; this.sim = null; this.trim(); for (const p of R.players) { p.ready = false; p.role = 'human'; } this.sync(); return true; }
+  toLobby() { if (!this.isHost) return this.fail('host'); const R = this.R; if (R.phase === 'lobby') return true; R.phase = 'lobby'; R.result = null; this.sim = null; this.trim(); for (const p of R.players) { p.ready = false; p.role = 'human'; } this.plain(); this.sync(); return true; }
   kick(id) { if (!this.isHost) return this.fail('host'); const p = this.p(id); if (!p || id === this.me) return false; const s = this.seats.get(id); if (s) { this.put(s.link, { k: 'bye', why: 'kicked' }); this.shut(s); } if (p.h) { this.R.ban.push(p.h); if (this.R.ban.length > 20) this.R.ban.shift(); } this.drop(id, false); return true; }
   /** NPC 玩家：只有房主能加減，總人數含 NPC 最多 12。進行中加的先旁觀 */
-  addBots(n = 1) { if (!this.isHost) return this.fail('host'); while (n-- > 0 && this.R.players.length < GAME.maxPlayers) { const p = this.player(this.newId(), this.npcName(), '', ''); p.bot = true; if (this.R.phase !== 'lobby') p.role = 'spectator'; this.R.players.push(p); } this.sync(); return true; }
+  addBots(n = 1) { if (!this.isHost) return this.fail('host'); while (n-- > 0 && this.R.players.length < GAME.maxPlayers) { const p = this.player(this.newId(), null, '', '', true); if (this.R.phase !== 'lobby') p.role = 'spectator'; this.R.players.push(p); } this.sync(); return true; }
   removeBots() { return this.setBots(0); }
   /** 把 NPC 調整成 n 個（超過上限就到上限為止） */
   setBots(n) { if (!this.isHost) return this.fail('host'); if (!Number.isInteger(n) || n < 0) return false; let c = this.R.players.filter(p => p.bot).length; if (n > c) return this.addBots(n - c); while (c-- > n) this.drop(this.spare().id, false); return true; }
@@ -120,7 +124,7 @@ export class Session {
   score() { if (this.hidden) return 0; if (this.fixedScore != null) return this.fixedScore; const n = typeof navigator === 'undefined' ? {} : navigator; return Math.round(Math.min(120, 1000 / this.perf.ms) + Math.min(8, n.hardwareConcurrency || 4) + Math.min(8, n.deviceMemory || 4)); }
 
   /* ---------- 生命週期 ---------- */
-  begin() { if (this.st !== 'idle') throw new NetError('busy'); if (!this.name) throw new NetError('name'); this.reset(); this.st = 'joining'; }
+  begin() { if (this.st !== 'idle') throw new NetError('busy'); this.reset(); this.st = 'joining'; }
   async openNode(gen) { const node = await (this.tr || peerTransport()).open(); if (gen !== this.gen) { node.close(); throw new NetError('left'); } this.node = node; node.onlink = l => this.meet(l); return node; }
   abort(gen) { if (gen !== this.gen) return; const n = this.node; clearInterval(this.timer); this.unwatch && this.unwatch(); this.reset(); n && n.close(); }
   go() { this.last = Date.now(); clearInterval(this.timer); this.timer = setInterval(() => this.run(), 16); this.watch(); }
@@ -172,12 +176,18 @@ export class Session {
 
   /* ---------- 房間資料 ---------- */
   p(id) { return this.R && this.R.players.find(p => p.id === id); }
-  player(id, name, h, a) { return { id, name, on: true, volunteer: false, ready: false, skin: this.freeSkin(), role: 'human', score: 60, h, a, bot: false, wait: false, lostAt: 0 }; }
+  /** name 是畫面上的名字；base 是固定的名字（開局時年獸可能暫時改叫羊獸）；auto＝沒填名字的真人 */
+  player(id, name, h, a, bot = false) { const base = name || this.number(bot ? AUTO.npc : AUTO.human); return { id, name: base, base, auto: !name && !bot, on: true, volunteer: false, ready: false, skin: this.freeSkin(), role: 'human', score: 60, h, a, bot, wait: false, lostAt: 0 }; }
   /** 其他真人（不含電腦） */
   mates() { return this.R ? this.R.players.filter(p => p.id !== this.me && !p.bot && (p.on || p.wait)) : []; }
   newId() { const R = this.R; for (; ;) { const i = R.nextId; R.nextId = i % 250 + 1; if (!this.p(i) && !R.gone.some(g => g.id === i)) return i; } }
-  unique(n) { const has = v => this.R.players.some(p => p.name === v); if (!has(n)) return n; let i = 2; while (has(n + i)) i++; return n + i; }
-  npcName() { const l = NPC_NAMES.filter(n => !this.R.players.some(p => p.name === n)); return l.length ? mix(l)[0] : this.unique('NPC'); }
+  taken(v) { return !!this.R && this.R.players.some(p => p.name === v || p.base === v); }
+  unique(n) { if (!this.taken(n)) return n; let i = 2; while (this.taken(n + i)) i++; return n + i; }
+  /** 沒人用的最小號碼：玩家1、電腦1… */
+  number(k) { let i = 1; while (this.taken(k + i)) i++; return k + i; }
+  /** 開局時定好這一局的名字，局中不再變：沒填名字的真人當年獸叫羊獸，兩個以上就加號碼；其他人用固定的名字 */
+  rename() { this.plain(); const l = this.R.players.filter(p => p.auto && p.role === 'nian'); for (const p of l) p.name = l.length > 1 ? this.number(AUTO.nian) : this.unique(AUTO.nian); }
+  plain() { for (const p of this.R.players) p.name = p.base; }
   /** 要讓位時請哪個 NPC 走：先挑旁觀的，再挑沒被指定當年獸的，最後加入的先走 */
   spare() { const k = this.R.pick, v = p => (p.role === 'spectator' ? 0 : 2) + (k.mode === 'manual' && k.ids.includes(p.id) ? 1 : 0); return this.R.players.filter(p => p.bot).reverse().sort((a, b) => v(a) - v(b))[0]; }
   /** 總人數超過上限就請 NPC 讓位。進行中真人可以先超額進來旁觀，換局時才整理 */
@@ -193,7 +203,7 @@ export class Session {
     const ph = R.phase, old = this.phase0; this.phase0 = ph; const again = R.round !== this.round0; this.round0 = R.round; this.emit('change', this.V); if (ph !== old || (again && ph !== 'lobby')) this.emit('phase', ph, old);
   }
   /** 名單移除。keep＝記住他，回來時用同一個 id 和名字 */
-  drop(id, keep) { const R = this.R, p = this.p(id); if (!p) return; const s = this.seats.get(id); if (s) this.shut(s); R.players = R.players.filter(q => q !== p); if (keep && p.h) { R.gone = R.gone.filter(g => g.h !== p.h); R.gone.push({ id, h: p.h, name: p.name, skin: p.skin }); if (R.gone.length > 12) R.gone.shift(); } this.want.delete(id); this.mems.delete(id); if (this.sim) this.sim.remove(id); this.sync(); }
+  drop(id, keep) { const R = this.R, p = this.p(id); if (!p) return; const s = this.seats.get(id); if (s) this.shut(s); R.players = R.players.filter(q => q !== p); if (keep && p.h) { R.gone = R.gone.filter(g => g.h !== p.h); R.gone.push({ id, h: p.h, name: p.base, auto: p.auto, skin: p.skin }); if (R.gone.length > 12) R.gone.shift(); } this.want.delete(id); this.mems.delete(id); if (this.sim) this.sim.remove(id); this.sync(); }
 
   /** 選出年獸並開局。again＝結算後重新開始：自願與指定沿用上一局的人，少了就補人，不會卡住 */
   begin_(again) {
@@ -204,7 +214,7 @@ export class Session {
     else if (k.mode === 'manual') { ids = k.ids.filter(here); if (!ids.length || ids.length > n - 1) return this.fail('pick'); }
     else { ids = [...vols, ...npc].slice(0, want); if (ids.length < want) return this.fail('volunteer'); }   // 自願的人不夠就由 NPC 補上
     R.last = ids; R.round++; R.result = null; R.phase = 'countdown'; const skins = []; while (skins.length < n) skins.push(...mix(GAME.skins.map((_, i) => i)));
-    for (const p of R.players) { p.ready = false; p.role = !p.on ? 'spectator' : ids.includes(p.id) ? 'nian' : 'human'; if (p.role === 'human') p.skin = skins.pop(); }
+    for (const p of R.players) { p.ready = false; p.role = !p.on ? 'spectator' : ids.includes(p.id) ? 'nian' : 'human'; if (p.role === 'human') p.skin = skins.pop(); } this.rename();
     this.sim = Sim.create(mix(on), Math.random() * 4294967296, R.round); this.prev = null; this.acc = 0; this.want.clear(); this.mems.clear(); this.t.snap = 0; this.t.endAt = 0; this.sync(true); return true;
   }
 
@@ -259,7 +269,7 @@ export class Session {
     let p = R.players.find(q => q.h === h);
     if (!p) {
       if (R.players.filter(q => !q.bot).length >= GAME.maxPlayers) return no('full'); if (!PLAYING.includes(R.phase)) this.trim(GAME.maxPlayers - 1); else if (R.players.length >= GAME.maxPlayers && this.spare()?.role === 'spectator') this.drop(this.spare().id, false);   // 滿了就請一個 NPC 讓位；局中先旁觀，換局時再整理
-      const g = R.gone.find(q => q.h === h); R.gone = R.gone.filter(q => q !== g); p = this.player(g ? g.id : this.newId(), this.unique(cleanName(m.name) || '玩家'), h, m.a); if (g) p.skin = g.skin; if (R.phase !== 'lobby') p.role = 'spectator'; R.players.push(p);
+      const g = R.gone.find(q => q.h === h); R.gone = R.gone.filter(q => q !== g); const n = cleanName(m.name); p = this.player(g ? g.id : this.newId(), n && this.unique(n), h, m.a); if (g && g.auto && p.auto && !this.taken(g.name)) p.name = p.base = g.name; if (g) p.skin = g.skin; if (R.phase !== 'lobby') p.role = 'spectator'; R.players.push(p);
     }
     const o = this.seats.get(p.id); if (o) this.shut(o); const G = NET.guest, s = { id: p.id, link: l, heard: Date.now(), msgs: new Bucket(G.rate, G.burst), casts: new Bucket(G.castRate, G.castBurst), strikes: 0, flood: 0, seq: -1 };
     p.on = true; p.wait = p.left = false; p.a = m.a; if (num(m.sc, 0, 200)) p.score = Math.round(m.sc); R.rev++; R.epoch = this.epoch; R.hostId = this.me;
@@ -366,7 +376,7 @@ export class Session {
     if (M.done || this.M !== M) return; M.done = true; this.M = null; const R = this.R, t = Date.now(); this.st = 'host'; this.epoch++; this.seats = new Map(); this.probes = []; this.t.led = t; this.t.alias = t; this.acc = 0; this.prev = null; this.want.clear(); this.mems.clear();
     this.hold = { until: Math.max(this.ui.t0 + NET.hold, t + 1000) }; this.ui.until = this.hold.until; this.ui.newHost = this.me; this.sim = this.snap && R.phase !== 'lobby' ? Sim.load(this.snap) : this.sim && R.phase !== 'lobby' ? this.sim : null; if (this.sim) for (const a of this.sim.s.actors) { a.mx = a.mz = 0; a.ack = 0; }
     for (const p of R.players) if (p.id === this.me) { p.on = true; p.wait = false; p.a = this.node.addr; } else if (!p.bot && p.on) { p.on = false; p.lostAt = t; p.wait = p.id !== M.old; p.left = p.id === M.old && M.why === 'left'; }
-    if (!this.sim && PLAYING.includes(R.phase)) R.phase = 'lobby'; if (!PLAYING.includes(R.phase)) this.trim(); this.t.endAt = t; this.evq = []; this.tickUi(t); this.answer(); this.sync();
+    if (!this.sim && PLAYING.includes(R.phase)) { R.phase = 'lobby'; this.plain(); } if (!PLAYING.includes(R.phase)) this.trim(); this.t.endAt = t; this.evq = []; this.tickUi(t); this.answer(); this.sync();
   }
   /** 第 10 秒：繼續。還沒連上的人從現在開始算 10 秒；說要離開的原房主直接移除 */
   resume() { const t = Date.now(); this.hold = null; for (const p of [...this.R.players]) if (!p.on && !p.bot) { p.wait = false; p.lostAt = t; if (p.left) this.drop(p.id, true); } this.tell({ k: 'go' }); this.closeUi(); this.sync(); }
@@ -407,4 +417,4 @@ const slim = e => { const o = {}; for (const k in e) o[k] = typeof e[k] === 'num
 /** 鞭炮落點：要是數字，而且在場內 */
 const okSpot = (x, z) => num(x, -ARENA.half, ARENA.half) && num(z, -ARENA.half, ARENA.half);
 /** 房主送來的房間資料，基本形狀要對 */
-const okRoom = r => !!r && typeof r === 'object' && Number.isInteger(r.rev) && Number.isInteger(r.epoch) && Number.isInteger(r.hostId) && Number.isInteger(r.round) && okCode(r.code) && ['lobby', 'countdown', 'play', 'result'].includes(r.phase) && r.pick && Array.isArray(r.pick.ids) && Array.isArray(r.gone) && Array.isArray(r.ban) && Array.isArray(r.last) && Array.isArray(r.players) && r.players.length <= GAME.maxPlayers * 2 && r.players.filter(p => p && !p.bot).length <= GAME.maxPlayers && r.players.every(p => p && Number.isInteger(p.id) && typeof p.name === 'string' && p.name.length <= 40 && ['nian', 'human', 'spectator'].includes(p.role) && Number.isInteger(p.skin) && num(p.score, 0, 200) && typeof p.h === 'string' && (p.a === '' || okAddr(p.a)));
+const okRoom = r => !!r && typeof r === 'object' && Number.isInteger(r.rev) && Number.isInteger(r.epoch) && Number.isInteger(r.hostId) && Number.isInteger(r.round) && okCode(r.code) && ['lobby', 'countdown', 'play', 'result'].includes(r.phase) && r.pick && Array.isArray(r.pick.ids) && Array.isArray(r.gone) && Array.isArray(r.ban) && Array.isArray(r.last) && Array.isArray(r.players) && r.players.length <= GAME.maxPlayers * 2 && r.players.filter(p => p && !p.bot).length <= GAME.maxPlayers && r.players.every(p => p && Number.isInteger(p.id) && typeof p.name === 'string' && p.name.length <= 40 && typeof p.base === 'string' && p.base.length <= 40 && typeof p.auto === 'boolean' && ['nian', 'human', 'spectator'].includes(p.role) && Number.isInteger(p.skin) && num(p.score, 0, 200) && typeof p.h === 'string' && (p.a === '' || okAddr(p.a)));

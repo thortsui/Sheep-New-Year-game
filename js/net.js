@@ -7,7 +7,7 @@ export class NetError extends Error { constructor(code, msg) { super(msg || WHY[
 export const WHY = {
   full: '房間已經滿了（最多 12 人）', version: '遊戲版本不同，請兩邊都重新整理網頁', nobody: '找不到這個房號，請確認號碼，或請房主重新開房',
   unreachable: '找到房間，但兩邊的網路連不起來。請連同一個 Wi-Fi，或都改用另一種網路再試', signal: '連不上媒合服務，請稍後再試', lib: '連線程式載入失敗，請重新整理',
-  unsupported: '這個瀏覽器不支援連線功能', code: '房號是 6 位數字', name: '請輸入 1～8 個字的名字', timeout: '一直連不回房間，請重新加入', kicked: '房主請你離開了房間', left: '已離開房間', busy: '現在加入的人太多，請再試一次',
+  unsupported: '這個瀏覽器不支援連線功能', code: '房號是 6 位數字', timeout: '一直連不回房間，請重新加入', kicked: '房主請你離開了房間', left: '已離開房間', busy: '現在加入的人太多，請再試一次',
   few: '至少要 2 個人才能開始', volunteer: '自願當年獸的人不夠，請再找人自願，或改用隨機、指定', pick: '請先指定誰當年獸，並至少留 1 個一般人', host: '只有房主可以這樣做',
 };
 export const wait = ms => new Promise(r => setTimeout(r, ms));

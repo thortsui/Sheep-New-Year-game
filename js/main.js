@@ -1,7 +1,7 @@
 // 進入點：把 session（遊戲與連線）、view（3D）、hud、ui、輸入、聲音接起來。
 import { HUMAN } from './config.js';
 import { landing } from './sim.js';
-import { createSession, loadName, saveName, codeFromUrl, linkFor, cleanName, okCode } from './session.js';
+import { createSession, loadName, saveName, blankName, codeFromUrl, linkFor, cleanName, okCode } from './session.js';
 import { View } from './view.js';
 import { Hud } from './hud.js';
 import { Ui } from './ui.js';
@@ -19,17 +19,18 @@ const menu = { phase: null, timeLeft: 60, shots: [], warns: [], wools: [], actor
 
 const act = {
   click() { snd.unlock(); snd.play('click'); }, mute() { snd.unlock(); snd.setMuted(!snd.isMuted()); return snd.isMuted(); },
-  name(v) { const n = saveName(v); if (!n) { ui.err('請輸入 1～8 個字的名字'); $('name').focus(); return null; } $('name').value = n; return n; },
-  host(v) { const n = this.name(v); if (n) this.enter(n, x => x.host(), '正在開房間'); },
-  join(v, c) { const n = this.name(v); if (!n) return; if (!okCode(c)) { ui.err('房號是 6 位數字'); return; } this.enter(n, x => x.join(c), '正在加入房間 ' + c); },
+  /** 沒填回傳 ''（房主會自動取名）；太長回傳 null */
+  name(v) { const n = saveName(v) || (blankName(v) ? '' : null); if (n === null) { ui.err('名字最多 8 個字'); $('name').focus(); return null; } $('name').value = n; return n; },
+  host(v) { const n = this.name(v); if (n !== null) this.enter(n, x => x.host(), '正在開房間'); },
+  join(v, c) { const n = this.name(v); if (n === null) return; if (!okCode(c)) { ui.err('房號是 6 位數字'); return; } this.enter(n, x => x.join(c), '正在加入房間 ' + c); },
   async enter(name, go, text, offline = false) {
     const my = ++seq; ui.err(''); ui.busy(text, null, true); if (s) s.leave(); const x = make(name, offline);
     try { await go(x); if (my !== seq) { x.leave(); return; } s = x; mig = null; ui.busy(null); if (!offline) try { history.replaceState(null, '', linkFor(x.code).replace(location.origin, '') + (q.has('debug') ? '&debug' : '')); } catch { } phase(room().phase); refresh(); }
     catch (e) { if (my !== seq) return; ui.busy(null); ui.err(e.message || '連線失敗，請再試一次'); if (e.code === undefined) console.error(e); }
   },
   /** 電腦模式：先選設定，按開始才建立離線房 */
-  soloMenu(v) { if (this.name(v)) soloScreen(); }, home() { home(); }, offline: () => !!s?.offline,
-  solo(o) { const n = this.name($('name').value); if (n) this.enter(n, x => x.solo(o), '準備中', true); else home(); },
+  soloMenu(v) { if (this.name(v) !== null) soloScreen(); }, home() { home(); }, offline: () => !!s?.offline,
+  solo(o) { const n = this.name($('name').value); if (n !== null) this.enter(n, x => x.solo(o), '準備中', true); else home(); },
   bots(d) { const r = room(); if (s?.isHost && r) s.setBots(Math.max(0, r.players.filter(p => p.bot).length + d)); },
   cancel() { seq++; ui.busy(null); }, clearLink() { history.replaceState(null, '', location.pathname); },
   volunteer() { s?.setVolunteer(!meP()?.volunteer); }, start() { s?.start(); }, restart() { s?.restart(); }, toLobby() { if (s?.offline) { s.leave(); soloScreen(); } else s?.toLobby(); }, kick(id) { s?.kick(id); }, pick(o) { if (s?.isHost) s.setPick(o); },
@@ -58,15 +59,15 @@ function make(name, offline) {
   x.on('error', mine(e => ui.toast(e.msg || e.message || '發生錯誤'))); x.on('end', mine(e => { s = null; mig = null; ui.migrate(null); ui.ask(false); home(); if (e.why !== 'left') ui.err(e.msg); })); return x;
 }
 const playing = () => !!s && !mig && ['countdown', 'play'].includes(room()?.phase) && ['human', 'nian'].includes(meP()?.role) && !(frame?.actors.find(a => a.id === s.me)?.act === 'dead');
-function home() { mode = 'home'; snd.music(false); view.fx.clear(); view.snap = true; view.shift(1, .7); hud.show(false); input.enable(false); document.body.dataset.at = 'home'; ui.screen('home'); ui.home(loadName(), codeFromUrl()); try { if (!codeFromUrl()) history.replaceState(null, '', location.pathname + (q.has('debug') || q.has('bots') ? location.search : '')); } catch { } }
+function home() { mode = 'home'; snd.music(true); view.fx.clear(); view.snap = true; view.shift(1, .7); hud.show(false); input.enable(false); document.body.dataset.at = 'home'; ui.screen('home'); ui.home(loadName(), codeFromUrl()); try { if (!codeFromUrl()) history.replaceState(null, '', location.pathname + (q.has('debug') || q.has('bots') ? location.search : '')); } catch { } }
 /** 電腦模式的設定畫面，背景和首頁一樣 */
 function soloScreen() { home(); mode = 'solo'; document.body.dataset.at = 'solo'; ui.screen('solo'); ui.solo(); }
 function phase(p) {
-  if (p === 'lobby') { mode = 'lobby'; snd.music(false); view.fx.clear(); view.snap = true; view.shift(0, 0); hud.show(false); document.body.dataset.at = 'lobby'; ui.screen('lobby'); }
+  if (p === 'lobby') { mode = 'lobby'; snd.music(true); view.fx.clear(); view.snap = true; view.shift(0, 0); hud.show(false); document.body.dataset.at = 'lobby'; ui.screen('lobby'); }
   else if (p === 'countdown' || p === 'play') {
     if (mode !== 'game') { mode = 'game'; hud.show(true); document.body.dataset.at = 'game'; ui.screen(null); } if (p === 'countdown') { view.fx.clear(); view.snap = true; view.shift(0, 0); lastMine = null; face = meP()?.role === 'nian' ? 0 : Math.PI; }
     const r = meP()?.role; hud.setRole(r); if (p === 'countdown') { r === 'nian' ? hud.tip('你是年獸', '撐過 60 秒，不要被炸到血量歸零') : r === 'human' ? hud.tip('你是一般人', '在 60 秒內用鞭炮和沖天炮炸倒年獸') : hud.tip('旁觀中', '下一局就能上場'); roleTip = 3.3; } else { hud.count('開始！'); snd.play('go'); setTimeout(() => hud.count(''), 700); if (r === 'spectator') { hud.tip('旁觀中', '下一局就能上場'); roleTip = 1e9; } }
-  } else if (p === 'result') { const win = room().result?.winner, r = meP()?.role; mode = 'result'; snd.music(false); hud.show(false); document.body.dataset.at = 'result'; ui.screen('result'); snd.play(r === win || r === 'spectator' ? 'win' : 'lose'); view.fx.finale(18, bang); fireT = 9; view.shift(1, 1); view.snap = true; const w = frame?.actors.find(b => b.id === s.me && b.role === win) || frame?.actors.find(b => b.role === win && b.act !== 'dead'); view.orbit = (w?.yaw || 0) - .35; }
+  } else if (p === 'result') { const win = room().result?.winner, r = meP()?.role; mode = 'result'; snd.music(true); hud.show(false); document.body.dataset.at = 'result'; ui.screen('result'); snd.play(r === win || r === 'spectator' ? 'win' : 'lose'); view.fx.finale(18, bang); fireT = 9; view.shift(1, 1); view.snap = true; const w = frame?.actors.find(b => b.id === s.me && b.role === win) || frame?.actors.find(b => b.role === win && b.act !== 'dead'); view.orbit = (w?.yaw || 0) - .35; }
   input.enable(playing()); refresh();
 }
 function refresh() { const r = room(); if (!r) return; if (r.phase === 'lobby') ui.lobby(r, s.me, s.isHost, typeof s.link === 'string' ? s.link : linkFor(r.code)); else if (r.phase === 'result') ui.result(r, s.me, s.isHost); }
@@ -92,9 +93,9 @@ function loop(now) {
   if (live && (dustT -= dt) <= 0) { dustT = .07; for (const b of frame.actors) { const v = Math.hypot(b.vx, b.vz), P = view.fx.P; if (b.act === 'charge' || b.act === 'dash') { P.foot.add(b.x, .05, b.z, { s0: 1, s1: b.role === 'nian' ? 3.4 : 2, life: .5, vy: .3, ry: Math.random() * 6, color: '#ffe0c6' }); if (b.act === 'charge') P.trail.add(b.x, .02, b.z, { s0: .5, s1: 1.1, life: .4, ry: b.yaw, color: '#ffdcc0' }); } else if (v > 3 && b.act === 'run' && Math.random() < .22) P.foot.add(b.x, .03, b.z, { s0: .5, s1: 1.1, life: .35, ry: Math.random() * 6, color: '#f0cdb0' }); } }
   const win = r?.result?.winner, watch = a && a.act !== 'dead' && r.phase !== 'result', best = win && frame.actors.find(b => b.id === s.me && b.role === win) || win && frame.actors.find(b => b.role === win && b.act !== 'dead') || a; if (input.aim) { input.aimKeys(dt); if (!canAim(a)) input.aimEnd(false); } view.update(mig ? 0 : dt, frame, { me: r?.phase === 'result' ? best?.id : s?.me, skinOf, mode: !live ? 'menu' : r.phase === 'result' ? 'result' : watch ? 'follow' : 'watch', mood: r?.phase === 'result' ? b => ['dead', 'fly', 'down'].includes(b.act) ? null : b.role === win ? 'cheer' : 'sad' : null });
   if (input.aim) { const g = view.at(s.me); if (g) view.fx.aim({ x: g.x, z: g.z, off: input.aim.out, ...(input.aim.i === 1 ? { to: aimSpot(input.aim, g) } : { yaw: aimYaw(input.aim), len: HUMAN.rocket.range, width: HUMAN.rocket.width }) }); }
-  if (live && r.phase !== 'result') { hud.update(f, s.me, nameOf); if (r.phase === 'countdown' && f.pre > 0) { if (hud.count('' + Math.ceil(f.pre))) snd.play('tick'); } if (r.phase === 'play') snd.music(!mig, f.timeLeft <= 10); if (roleTip > 0 && (roleTip -= dt) <= 0) hud.tip(); if (a?.act === 'dead' && input.on) input.enable(false); }
+  if (live && r.phase !== 'result') { hud.update(f, s.me, nameOf); if (r.phase === 'countdown' && f.pre > 0) { if (hud.count('' + Math.ceil(f.pre))) snd.play('tick'); } if (mode === 'game' && r.phase === 'play') snd.music(true, !mig && f.timeLeft <= 10); if (roleTip > 0 && (roleTip -= dt) <= 0) hud.tip(); if (a?.act === 'dead' && input.on) input.enable(false); }
   if (mode === 'result' && (fireT -= dt) <= 0) { fireT = .9; view.fx.finale(1, bang); }
-  hud.names(view, live ? frame.actors : [], s?.me, nameOf); view.render();
+  snd.sky(view); hud.names(view, live ? frame.actors : [], s?.me, nameOf); view.render();
 }
 document.addEventListener('pointerdown', () => snd.unlock(), { passive: true });
 (async () => {

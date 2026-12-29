@@ -8,7 +8,7 @@ const SEED = +(process.env.SEED || 5), cases = [], test = (t, f) => cases.push([
 async function room(n, o = {}) {
   const net = new FakeNet({ delay: 50, jitter: 40, loss: .05, seed: SEED, ...o.net }), P = [];
   const add = async (name = '玩家', score = 100 - P.length * 5, store = null) => { const tr = net.transport(), s = createSession({ name, transport: tr, store }); s.fixedScore = score; s.tr0 = tr; s.log = []; s.evs = []; all.add(s); for (const t of ['migrate', 'phase', 'error', 'end']) s.on(t, e => s.log.push({ t, e, at: Date.now() })); s.on('event', e => s.evs.push(e)); P.push(s); if (P.length === 1) await s.host(); else await s.join(P.find(p => p.isHost).code); return s; };
-  await add('房主'); for (let i = 1; i < n; i++) await add('玩家' + i); return { net, P, add, close: () => P.forEach(p => { p.leave(); all.delete(p); }) };
+  for (const [i, v] of (o.names || []).entries()) await add(v, undefined, o.stores[i] || null); if (n) await add('房主'); for (let i = 1; i < n; i++) await add('玩家' + i); return { net, P, add, close: () => P.forEach(p => { p.leave(); all.delete(p); }) };
 }
 const until = async (f, ms, what) => { const e = Date.now() + ms; while (Date.now() < e) { if (f()) return Date.now(); await wait(20); } throw new Error('等不到：' + what); };
 /** 模擬關掉分頁：先送 pagehide 通知，再整個消失 */
@@ -21,7 +21,7 @@ const settled = (P, ms = 16000) => until(() => hosts(P).length === 1 && agree(P,
 
 test('開房、同名加編號、非法房號、滿房、踢人', async () => {
   const { P, add, close } = await room(12); assert.equal(P[0].room.players.length, 12); assert.equal(P[0].code.length, 6); await assert.rejects(add('多的'), e => e.code === 'full'); P.pop(); const same = P[11]; same.leave(); await until(() => P[0].room.players.length === 11, 2000, '離開'); P.pop(); const x = await add('房主'); assert.equal(P[0].room.players.find(p => p.id === x.me).name, '房主2');
-  assert.throws(() => createSession({ name: 'a' }).begin() || createSession({ name: '' }).begin()); await assert.rejects(createSession({ name: 'a', transport: P[0].tr0, store: null }).join('12'), e => e.code === 'code'); const N = createSession({ name: 'a', transport: new FakeNet().transport(), store: null }); await assert.rejects(N.join('000000'), e => e.code === 'nobody');
+  await assert.rejects(createSession({ name: 'a', transport: P[0].tr0, store: null }).join('12'), e => e.code === 'code'); const N = createSession({ name: 'a', transport: new FakeNet().transport(), store: null }); await assert.rejects(N.join('000000'), e => e.code === 'nobody');
   assert.equal(P[3].kick(P[0].me), false); P[0].kick(x.me); await until(() => x.st === 'idle', 2000, '被踢'); assert.equal(x.log.at(-1).e.why, 'kicked'); assert.equal(P[0].room.players.length, 11); const looks = P[0].room.players.map(p => p.skin); assert.ok(looks.every(k => k >= 0 && k < 4)); close();
 });
 test('三種選年獸、人選不足、重新開始、準備好、回等待室', async () => {
@@ -71,6 +71,28 @@ test('房主切到背景 2.5 秒就交棒，回來變一般玩家', async () => 
 test('重新整理的原房主：用原房號回來，id 和名字一樣', async () => { const st = new Map(), store = { getItem: k => st.get(k) ?? null, setItem: (k, v) => st.set(k, v), removeItem: k => st.delete(k) }, net = new FakeNet({ delay: 40 }), mk = (name, sc, s = null) => { const tr = net.transport(), x = createSession({ name, transport: tr, store: s }); x.fixedScore = sc; x.tr0 = tr; x.log = []; all.add(x); return x; }; const h = mk('阿公', 99, store); const code = await h.host(), a = mk('甲', 80), b = mk('乙', 70); await a.join(code); await b.join(code); await play([h, a, b]); await closeTab(h); await wait(1500); const h2 = mk('阿公', 99, store); await h2.join(code); assert.equal(h2.me, 1); await settled([a, b, h2], 14000); assert.ok(hosts([a, b, h2])[0] === a, '房主不對'); assert.ok(a.sim.actor(1), '倒數結束前回來，角色還在'); assert.equal(h2.room.players.find(p => p.id === 1).name, '阿公'); [a, b, h2].forEach(p => p.leave()); });
 test('房主按離開：其他人接續，離開的人可以馬上另開一間', async () => { const { P, close } = await room(4), [h, ...L] = P, id = h.me; await play(P); h.leave(); assert.equal(h.log.at(-1).e.why, 'left'); await settled(L); assert.ok(hosts(L)[0] === L[0] && !L[0].room.players.some(p => p.id === id)); const code = await h.host(); assert.notEqual(code, L[0].code); assert.equal(h.room.players.length, 1); close(); });
 test('局中加入先旁觀，下一局上場', async () => { const { P, add, close } = await room(3); await play(P); const x = await add('晚到'); assert.equal(x.room.players.find(p => p.id === x.me).role, 'spectator'); await until(() => x.frame().actors.length === 3, 2000, '看得到'); P[0].sim.finish('human'); await until(() => P[0].room.phase === 'result', 2000, '結算'); P[0].restart(); await until(() => x.frame().actors.some(a => a.id === x.me), 3000, '上場'); close(); });
+
+const nm = (s, id) => s.room.players.find(p => p.id === id)?.name, list = s => s.room.players.map(p => p.name), same = (P, what) => until(() => P.every(p => JSON.stringify(list(p)) === JSON.stringify(list(P[0]))), 3000, '名單一致：' + what);
+const finishRound = async (h, P) => { await until(() => h.room.phase === 'play', 6000, 'play'); h.sim.finish('human'); await until(() => P.every(p => p.room.phase === 'result'), 4000, '結算'); };
+/** names 裡的 '' 就是沒填名字 */
+async function named(names, stores = []) { const r = await room(0, { names, stores }); return r; }
+test('沒填名字：玩家1、玩家2 用最小的空號，自己取的名字不撞名；離開的號碼給下一個人', async () => {
+  const { P, add, close } = await named(['', '小明', '', '玩家3', '']), h = P[0]; await same(P, '進房'); assert.deepEqual(list(h), ['玩家1', '小明', '玩家2', '玩家3', '玩家4']); P[2].leave(); await until(() => list(h).length === 4, 2000, '離開'); assert.deepEqual(list(h), ['玩家1', '小明', '玩家3', '玩家4'], '別人的號碼不變');
+  const x = await add(''), y = await add('玩家1'), z = await add('  \u200b'); assert.equal(nm(h, x.me), '玩家2'); assert.equal(nm(h, z.me), '玩家5'); assert.notEqual(nm(h, y.me), '玩家1'); assert.equal(new Set(list(h)).size, 7); assert.ok(list(h).every(n => n)); P.splice(2, 1); await same(P, '最後'); close();
+});
+test('羊獸：一個不加號碼、兩個加號碼、自己取名的不變、撞名避開；局中與結算一致，下一局變回玩家N', async () => {
+  const { P, add, close } = await named(['', '小明', '', '']), [h, a, b, c] = P, go = async ids => { h.setPick({ mode: 'manual', ids }); assert.equal(h.start(), true); await same(P, '開局'); }, base = ['玩家1', '小明', '玩家2', '玩家3'];
+  await go([b.me]); await until(() => P.every(p => p.room.phase !== 'lobby'), 3000, '開局'); for (const p of P) assert.deepEqual(list(p), ['玩家1', '小明', '羊獸', '玩家3']); const x = await add(''), y = await add('羊獸'); assert.equal(nm(h, x.me), '玩家4', '羊獸原本的號碼不可以給別人'); assert.equal(nm(h, y.me), '羊獸2'); await finishRound(h, P); for (const p of P) { assert.equal(p.room.result.stats.find(s => s.id === b.me).name, '羊獸'); assert.equal(nm(p, b.me), '羊獸'); }
+  x.leave(); y.leave(); P.length = 4; await until(() => list(h).length === 4, 2000, '離開'); h.setPick({ mode: 'manual', ids: [a.me] }); h.R.last = []; h.restart(); await same(P, '第二局'); assert.deepEqual(list(h), base, '自己取名的當年獸用自己的名字'); await finishRound(h, P);
+  h.toLobby(); await go([b.me, c.me, a.me]); assert.deepEqual(list(h), ['玩家1', '小明', '羊獸1', '羊獸2']); await until(() => h.room.phase === 'play', 6000, 'play'); b.leave(); P.splice(2, 1); await until(() => list(h).length === 3, 2000, '一隻離開'); assert.equal(nm(h, c.me), '羊獸2', '局中不重新編號'); await finishRound(h, P); h.toLobby(); await until(() => P.every(p => p.room.phase === 'lobby'), 2000, '等待室'); for (const p of P) assert.deepEqual(list(p), ['玩家1', '小明', '玩家3']);
+  const s = await add('羊獸'); await go([c.me]); assert.equal(nm(h, s.me), '羊獸'); assert.equal(nm(h, c.me), '羊獸2'); close();
+});
+test('自動名字：局中換房主、斷線重連、超過 10 秒回來都不變，新房主接著編號', async () => {
+  const mem = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; }, st = mem(), { P, net, add, close } = await named(['', '', '小明', '', ''], [null, null, null, st]), [h, a, , c, d] = P, L = P.slice(1), code = h.code; h.setPick({ mode: 'manual', ids: [c.me, d.me] }); h.start(); await until(() => P.every(p => p.room.phase === 'play'), 6000, 'play'); const want = ['玩家2', '小明', '羊獸1', '羊獸2'], ids = L.map(p => p.me);
+  await closeTab(h); await settled(L); assert.ok(a.isHost); for (const p of L) assert.deepEqual(ids.map(i => nm(p, i)), want); const id = c.me, x = await add(''); assert.equal(nm(a, x.me), '玩家1', '離開的人空出來的號碼');
+  kill(c); await until(() => !a.room.players.find(p => p.id === id)?.on, 6000, '斷線'); const back = async () => { const tr = net.transport(), s = createSession({ name: '', transport: tr, store: st }); s.fixedScore = 1; s.tr0 = tr; s.log = []; await s.join(code); P.push(s); return s; }, c2 = await back(); assert.equal(c2.me, id); assert.equal(nm(a, id), '羊獸1', '10 秒內回來還是羊獸'); kill(c2); await until(() => !a.room.players.some(p => p.id === id), 16000, '移除'); const c3 = await back(); assert.equal(c3.me, id); assert.equal(nm(a, id), '玩家3', '回來拿回原本的號碼');
+  if (a.room.phase === 'play') a.sim.finish('human'); await until(() => a.room.phase === 'result', 3000, '結算'); a.toLobby(); assert.equal(nm(a, d.me), '玩家4'); assert.equal(new Set(list(a)).size, 5); close();
+});
 
 const pick = process.argv[2], todo = cases.filter(c => !pick || c[0].includes(pick)); let bad = 0;
 process.on('unhandledRejection', e => { bad++; console.log('✗ 未處理的錯誤', e); });

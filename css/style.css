@@ -18,8 +18,8 @@ h1,h2,h3,p,ul{margin:0;padding:0}h2{font-size:21px;font-weight:900}h3{font-size:
 input{user-select:text;-webkit-user-select:text;touch-action:manipulation;width:100%;min-width:0;height:50px;border-radius:12px;border:2px solid #d98a3a;background:#fff3dd;color:#3a100a;padding:0 14px;font-size:18px;font-weight:700}input::placeholder{color:#a5765c;font-weight:500}
 
 /* 首頁 */
-#home{display:grid;gap:14px;align-content:space-between;justify-items:center;background:linear-gradient(rgba(60,10,8,.5),transparent 34%,transparent 52%,rgba(60,10,8,.55))}
-#home header{text-align:center;padding-top:26px;text-shadow:0 3px 0 rgba(70,10,4,.85),0 0 26px rgba(90,10,0,.6)}
+#home{display:grid;gap:14px;align-content:space-between;justify-items:center;background:linear-gradient(rgba(120,34,10,.3),transparent 34%,transparent 60%,rgba(60,10,8,.35))}
+#home header{text-align:center;padding-top:26px;text-shadow:0 3px 0 rgba(70,10,4,.9),0 0 5px rgba(80,14,4,.75),0 0 26px rgba(90,10,0,.6)}
 #home header img{display:block;width:clamp(72px,13vh,112px);height:auto;margin:0 auto 6px;filter:drop-shadow(0 5px 10px rgba(50,6,2,.55))}
 #home header p{letter-spacing:.35em;font-weight:700;color:#ffd9a0;margin-left:.35em}
 h1{font:900 clamp(44px,13vw,64px)/1.04 var(--serif);color:var(--gold)}h1 span{display:block;font-size:.62em;color:#fff1d8}

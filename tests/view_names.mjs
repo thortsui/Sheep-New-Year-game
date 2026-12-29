@@ -1,0 +1,18 @@
+// 自動取名的畫面：不填名字開房，等待室、頭頂、年獸血條、結算都要是同一個名字；下次打開名字欄仍是空白。假網路，約 30 秒。PW=<playwright-core 資料夾> node tests/view_names.mjs
+import { open, sizes, outside, finish } from './view_env.mjs'; const fails = [];
+await Promise.all(sizes.map(async ([w, h]) => {
+  const { p, tag, shot: snap, ms, done } = await open({ w, h }), shot = n => snap('自動取名' + n), eq = (a, b, t) => { if (JSON.stringify(a) !== JSON.stringify(b)) fails.push(`${tag} ${t}：${JSON.stringify(a)}，應為 ${JSON.stringify(b)}`); }, fit = async n => eq(await outside(p), [], n + ' 超出畫面');
+  const names = () => p.evaluate(() => sheep.s.room.players.map(q => q.name)), txt = s => p.evaluate(s => [...document.querySelectorAll(s)].map(e => e.textContent), s), play = () => p.waitForFunction(() => sheep.s.room.phase === 'play', null, { timeout: 15000 }), end = async () => { await p.evaluate(() => { sheep.s.sim.s.left = .2; }); await p.waitForFunction(() => sheep.s.room.phase === 'result', null, { timeout: 9000 }); await ms(1200); };
+  try {
+    await shot('1首頁'); await fit('首頁'); eq(await p.evaluate(() => { const i = document.getElementById('name'), c = document.createElement('canvas').getContext('2d'); c.font = getComputedStyle(i, '::placeholder').font; return c.measureText(i.placeholder).width < i.clientWidth; }), true, '名字欄的提示放不下');
+    await p.evaluate(async () => { const N = await import('./js/net.js'), X = await import('./js/session.js'), net = new N.FakeNet({ delay: 20 }); SHEEP_TEST.transport = net.transport(); window.G = []; window.mk = async name => { const g = X.createSession({ name, transport: net.transport(), store: null }); await g.join(sheep.s.code); G.push(g); }; });
+    await p.tap('#bhost'); await p.waitForFunction('sheep.s?.room'); await p.evaluate(async () => { await mk('小明'); await mk(''); await mk(''); }); await p.tap('#nplus'); await p.tap('#nplus'); await ms(500);
+    const base = ['玩家1', '小明', '玩家2', '玩家3', '電腦1', '電腦2']; eq(await names(), base, '等待室'); eq(await txt('#plist li>span'), base, '等待室名單'); await shot('2等待室'); await fit('等待室');
+    await p.evaluate(() => { sheep.s.setPick({ mode: 'manual', ids: [sheep.s.me, 3, 5] }); }); await p.tap('#bstart'); await play(); await ms(700); const n1 = ['羊獸1', '小明', '羊獸2', '玩家3', '電腦1', '電腦2']; eq(await names(), n1, '第一局'); eq((await txt('#labels div')).sort(), [...n1].sort(), '頭頂'); eq((await txt('#foes .foe span')).sort(), ['羊獸1', '羊獸2', '電腦1'].sort(), '血條'); eq(await p.evaluate(() => G.map(g => g.room.players.map(q => q.name).join())), Array(3).fill(n1.join()), '別台裝置'); await shot('3對戰_兩隻羊獸');
+    await end(); eq((await txt('#rrows td:first-child')).map(t => t.replace(/（年獸）|NPC/g, '')).sort(), [...n1].sort(), '結算'); await shot('4結算'); await fit('結算'); await p.tap('#bback'); await ms(400); eq(await txt('#plist li>span'), base, '回等待室');
+    await p.evaluate(() => { sheep.s.setPick({ mode: 'manual', ids: [3] }); }); await p.tap('#bstart'); await play(); await ms(1500); eq(await txt('#foes .foe span'), ['羊獸'], '一隻的血條'); eq((await names())[0], '玩家1', '下一局不是年獸'); await shot('5對戰_一隻羊獸'); await end(); await shot('6結算_一隻羊獸');
+    eq(await p.evaluate(() => localStorage.getItem('sheepName')), null, '自動名字被存起來'); await p.tap('#bmenu').catch(() => {}); await p.evaluate(() => sheep.act.leave()); await ms(400); eq(await p.inputValue('#name'), '', '離開後名字欄'); await p.goto(p.url()); await p.waitForFunction('window.sheep&&sheep.ready'); eq(await p.inputValue('#name'), '', '重新打開名字欄');
+  } catch (e) { fails.push(tag + ' ' + e.message.slice(0, 400)); await shot('失敗'); }
+  const bad = await done(); console.log(tag, '主控台錯誤與警告', bad.length); fails.push(...bad.map(b => tag + ' ' + b));
+}));
+finish('自動取名畫面測試', fails);

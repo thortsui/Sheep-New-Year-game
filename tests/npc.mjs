@@ -1,7 +1,7 @@
 // NPC 測試：加減與上限、讓位、當年獸、混合房間、換房主、只剩一位真人、重新開始、電腦模式、不卡牆、不偷看。假網路，約 30 秒。node tests/npc.mjs [情境名稱的一部分]
 // 勝負平衡另外看 tests/npc_balance.mjs
 import assert from 'node:assert/strict';
-import { createSession } from '../js/session.js'; import { botThink } from '../js/bot.js'; import { Sim, DT } from '../js/sim.js'; import { FakeNet, wait } from '../js/net.js'; import { ARENA, NPC_NAMES } from '../js/config.js'; import { cleanName } from '../js/session.js';
+import { createSession } from '../js/session.js'; import { botThink } from '../js/bot.js'; import { Sim, DT } from '../js/sim.js'; import { FakeNet, wait } from '../js/net.js'; import { ARENA } from '../js/config.js'; 
 const cases = [], test = (t, f) => cases.push([t, f]), until = async (f, ms, what) => { const e = Date.now() + ms; while (Date.now() < e) { if (f()) return; await wait(20); } throw new Error('等不到：' + what); };
 async function room(n) {
   const net = new FakeNet({ delay: 40, jitter: 30, loss: .03, seed: 3 }), P = [], add = async name => { const tr = net.transport(), s = createSession({ name, transport: tr, store: null }); s.fixedScore = 100 - P.length * 5; s.tr0 = tr; s.log = []; for (const t of ['error', 'end', 'migrate']) s.on(t, e => s.log.push({ t, e })); if (P.length) await s.join(P.find(p => p.isHost).code); else await s.host(); P.push(s); return s; };
@@ -12,8 +12,15 @@ const pos = s => new Map(s.sim.s.actors.map(a => [a.id, [a.x, a.z]])), movedBots
 
 test('加減、上限 12、名字不重複、只有房主能改、請離', async () => {
   const { P, h, close } = await room(2); h.setBots(4); assert.equal(npc(h).length, 4); h.setBots(99); assert.equal(h.room.players.length, 12); assert.equal(npc(h).length, 10); h.setBots(3); assert.equal(npc(h).length, 3); await until(() => npc(P[1]).length === 3, 2000, '訪客看到 NPC');
-  assert.equal(new Set(h.room.players.map(p => p.name)).size, 5); assert.ok(npc(h).every(p => NPC_NAMES.includes(p.name) && cleanName(p.name) === p.name)); assert.ok(new Set(NPC_NAMES).size === NPC_NAMES.length && NPC_NAMES.length >= 11 && NPC_NAMES.every(n => cleanName(n) === n));
+  assert.equal(new Set(h.room.players.map(p => p.name)).size, 5); assert.deepEqual(npc(h).map(p => p.name), ['電腦1', '電腦2', '電腦3']); assert.deepEqual(npc(P[1]).map(p => p.name), ['電腦1', '電腦2', '電腦3']);
   assert.equal(P[1].setBots(9), false); assert.equal(P[1].addBots(1), false); assert.equal(h.setBots(-1), false); assert.equal(h.setBots(1.5), false); h.kick(npc(h)[0].id); assert.equal(npc(h).length, 2); h.removeBots(); assert.equal(h.room.players.length, 2); close();
+});
+test('電腦N：請離後補最小空號、不撞真人名字、讓位和重新開始不改號碼、當年獸仍叫電腦N', async () => {
+  const { h, P, add, close } = await room(1), names = () => npc(h).map(p => p.name); await add('電腦2'); h.setBots(3); assert.deepEqual(names(), ['電腦1', '電腦3', '電腦4']); h.kick(npc(h)[1].id); assert.deepEqual(names(), ['電腦1', '電腦4']); h.addBots(1); assert.deepEqual(names(), ['電腦1', '電腦4', '電腦3']); const x = await add('電腦1'); assert.notEqual(h.room.players.find(p => p.id === x.me).name, '電腦1');
+  h.setPick({ mode: 'manual', ids: npc(h).map(p => p.id).slice(0, 2) }); h.start(); assert.deepEqual(nians(h).map(p => p.name), ['電腦1', '電腦4']); await playing(P); h.sim.finish('human'); await until(() => P.every(p => p.room.phase === 'result'), 2000, '結算'); assert.ok(P[1].room.result.stats.filter(q => q.bot).every(q => /^電腦\d+$/.test(q.name))); h.restart(); assert.deepEqual(names(), ['電腦1', '電腦4', '電腦3']); close();
+});
+test('電腦模式沒填名字：一般人是玩家1，當年獸是羊獸，電腦照樣叫電腦N；重新開始不變', async () => {
+  for (const [role, count, me] of [['human', null, '玩家1'], ['nian', null, '羊獸'], ['nian', 3, '羊獸']]) { const s = createSession({ name: '', offline: true }), all = () => s.room.players.map(p => p.name).join(); await s.solo({ role, bots: 5, count }); const want = me + ',電腦1,電腦2,電腦3,電腦4,電腦5'; assert.equal(all(), want); s.sim.finish('nian'); await until(() => s.room.phase === 'result', 5000, '結算'); assert.equal(s.room.result.stats.find(q => q.id === s.me).name, me); s.restart(); assert.equal(all(), want); s.leave(); }
 });
 test('等待室滿了：真人進來就有 NPC 讓位，指定當年獸的 NPC 最後才走；全是真人才算滿', async () => {
   const { h, add, close } = await room(1); h.setBots(11); const keep = npc(h).at(-1).id; h.setPick({ mode: 'manual', ids: [keep] }); await add('新人'); assert.equal(h.room.players.length, 12); assert.equal(npc(h).length, 10); assert.ok(h.room.players.some(p => p.id === keep));

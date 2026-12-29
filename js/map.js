@@ -5,6 +5,9 @@ import { get, MAT } from './view_assets.js';
 import { ARENA } from './config.js';
 
 const GLOW = new T.Color('#ff9f5c');
+/** 夕陽的方位只寫在這裡。disc＝天空畫的太陽，light＝打光的方向：同一個方位，光抬高一點，影子才不會長到蓋住半個院子 */
+const sunAt = (deg, up) => { const a = deg * Math.PI / 180, e = up * Math.PI / 180; return new T.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); };
+export const SUN = { disc: sunAt(-34, 13), light: sunAt(-34, 25) };
 const rnd = (s => () => (s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0, (s >>> 0) / 4294967296))(20271);
 
 export function buildMap() {
@@ -73,15 +76,21 @@ export function buildMap() {
   root.userData.sides = [[], [], [], []]; root.userData.high = [];
   for (const key in by) {
     const [k, grp] = key.split('|'), g = mergeGeometries(by[key]); by[key].forEach(x => x.dispose()); const p = g.attributes.position, c = g.attributes.color;
-    if (grp === '5') for (let i = 0; i < p.count; i++) c.setXYZ(i, c.getX(i) * .66, c.getY(i) * .66, c.getZ(i) * .74);
+    if (grp === '5') for (let i = 0; i < p.count; i++) c.setXYZ(i, c.getX(i) * 1.15, c.getY(i) * 1.1, c.getZ(i) * 1.1);
     else if (k !== 'glow' && k !== 'lamp' && grp !== '6') for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); let e = 0; for (const L of LP) { const d = (v.x - L.x) ** 2 + (v.z - L.z) ** 2 + (v.y - L.y - .4) ** 2; if (d < 9) e += 1 / (1 + d * 1.6); } e = Math.min(1.5, e * 1.25); const ao = .62 + .38 * Math.min(1, v.y / .9 + .25); c.setXYZ(i, c.getX(i) * ao * (1 + e * GLOW.r), c.getY(i) * ao * (1 + e * GLOW.g), c.getZ(i) * ao * (1 + e * GLOW.b)); }
     const m = new T.Mesh(g, MAT[k]); m.name = 'map_' + key; m.matrixAutoUpdate = false; m.receiveShadow = grp < 5; root.add(m); if (grp < 4) root.userData.sides[grp].push(m); if (grp === '6') root.userData.high.push(m);
   }
   // 院子外的地面：鏡頭退到牆外、房屋隱藏時才看得到
   const floor = ground(H, W, LP), far = new T.Mesh(new T.PlaneGeometry(120, 120).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: floor.children[0].material.map, color: '#8d8276' })), fp = far.geometry.attributes; for (let i = 0; i < 4; i++) fp.uv.setXY(i, (fp.position.getX(i) + fp.position.getZ(i)) * .29, (fp.position.getX(i) - fp.position.getZ(i)) * .29); far.name = 'map_far'; far.position.y = -.06; root.add(far);
-  root.add(floor, sky(), halos());
+  root.add(floor, sky(), halos(), casters());
   return root;
 
+  /** 香爐、花圃、石桌的影子：一個看不見的簡化外形，只畫進陰影圖。比實物小一圈，才不會在實物上留下黑斑 */
+  function casters() {
+    const L = [], bx = (w, h, d, x, y, z) => L.push(new T.BoxGeometry(w, h, d).translate(x, y, z).toNonIndexed()), ball = (r, k, x, y, z) => L.push(new T.IcosahedronGeometry(r, 1).scale(1, k, 1).translate(x, y, z));
+    for (const b of ARENA.blocks) { const w = b.hx * 2 - .12, d = b.hz * 2 - .12; if (b.kind === 'burner') { bx(w, .36, d, b.x, .18, b.z); ball(.5, .8, b.x, 1.05, b.z); bx(1.3, .1, .16, b.x, 1.4, b.z); } else if (b.kind === 'bench') { bx(w, .1, d, b.x, .72, b.z); for (const s of [-1, 1]) bx(w * .65, .66, .26, b.x, .33, b.z + s * d * .34); } else { bx(w, .44, d, b.x, .22, b.z); ball(.7, .5, b.x, .5, b.z); } }
+    const m = new T.Mesh(mergeGeometries(L.map(g => { g.deleteAttribute('uv'); return g; })), new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); m.name = 'map_caster'; m.castShadow = true; m.matrixAutoUpdate = false; return m;
+  }
   /** 上色後放進合併清單 */
   function tint(mat, g, col, m) { const n = g.attributes.position.count, c = new T.Color(col), a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new T.BufferAttribute(a, 3)); add(mat, g.applyMatrix4(m)); }
   /** 兩面都看得到的薄片：q＝四邊形或三角形的頂點 */
@@ -157,13 +166,16 @@ function ground(H, W, lamps) {
   return out;
 }
 
+/** 天空由下往上：金黃→橘粉→淡藍紫；夕陽低掛在屋頂上方，薄雲朝太陽那邊被照亮 */
 function sky() {
   const m = new T.ShaderMaterial({
-    side: T.BackSide, depthWrite: false, fog: false, vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `varying vec3 d;float h(vec2 p){return fract(sin(dot(p,vec2(12.9,78.2)))*43758.5);}
-void main(){vec3 n=normalize(d);float y=n.y;vec3 c=mix(vec3(.8,.3,.09),vec3(.34,.1,.11),smoothstep(-.02,.3,y));c=mix(c,vec3(.075,.05,.15),smoothstep(.12,.46,y));c=mix(c,vec3(.03,.025,.09),smoothstep(.5,1.,y));
-vec3 L=normalize(vec3(.35,.42,-.84));float a=dot(n,L);c+=vec3(1.,.72,.42)*.2*pow(max(a,0.),12.);c=mix(c,vec3(1.,.9,.7),smoothstep(.9962,.997,a));
-vec2 g=vec2(atan(n.x,n.z)*42.,y*60.);vec2 f=fract(g)-.5;float r=h(floor(g));c+=vec3(1.,.85,.65)*step(.965,r)*smoothstep(.16,.0,length(f))*smoothstep(.25,.6,y);gl_FragColor=vec4(c,1.);
+    side: T.BackSide, depthWrite: false, fog: false, uniforms: { L: { value: SUN.disc } }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `uniform vec3 L;varying vec3 d;
+void main(){vec3 n=normalize(d);float y=n.y,a=max(dot(n,L),0.),w=.5+.5*dot(normalize(n.xz),normalize(L.xz));
+vec3 c=mix(vec3(1.,.56,.13),vec3(.97,.34,.14),smoothstep(.08,.34,y));c=mix(c,vec3(.76,.28,.32),smoothstep(.26,.52,y));c=mix(c,vec3(.31,.28,.58),smoothstep(.42,.78,y));c=mix(c,vec3(.16,.21,.52),smoothstep(.68,1.,y));c*=mix(.86,1.04,w);
+vec2 q=n.xz/(y+.22);float s=sin(q.x*2.1+sin(q.y*1.7+1.)*1.3)*.5+sin(q.y*4.3+q.x*1.3+sin(q.x*3.1)*.9)*.35+sin(q.x*7.7-q.y*6.1+sin(q.y*5.)*1.1)*.15,k=smoothstep(.12,.75,s)*smoothstep(.03,.2,y)*smoothstep(1.,.5,y);
+c=mix(c,mix(vec3(.9,.4,.36),vec3(1.,.66,.24),w*w),k*.55);
+c=mix(c,vec3(1.,.58,.1),.6*pow(a,14.));c=mix(c,vec3(1.,.8,.3),.75*pow(a,150.));c=mix(c,vec3(1.,.98,.84),smoothstep(.9972,.9979,a));gl_FragColor=vec4(min(c,1.),1.);
 #include <colorspace_fragment>
 }` });
   const s = new T.Mesh(new T.SphereGeometry(110, 24, 16), m); s.name = 'map_sky'; s.renderOrder = -10; s.frustumCulled = false; return s;
