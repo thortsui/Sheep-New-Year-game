@@ -1,18 +1,20 @@
 // 進入點：把 session（遊戲與連線）、view（3D）、hud、ui、輸入、聲音接起來。
-import { HUMAN, GIFT, GAME, ARENA } from './config.js';
+import { HUMAN, GIFT, GAME, ARENA, MATCH } from './config.js';
 import { landing } from './sim.js';
-import { createSession, loadName, saveName, blankName, codeFromUrl, linkFor, cleanName, okCode } from './session.js';
+import { createSession, loadName, saveName, blankName, codeFromUrl, linkFor, cleanName, okCode, loadSkin, saveSkin } from './session.js';
+import { shoot } from './skins.js';
 import { View } from './view.js';
 import { Hud, BUFF } from './hud.js';
 import { Device } from './device.js';
 import { Ui } from './ui.js';
+import { rage } from './gift.js';
 import { Guide } from './guide.js';
 import { Input, AIM_R } from './input.js';
 import * as snd from './sound.js';
-import { offlineTransport } from './net.js';
+import { offlineTransport, hex } from './net.js';
 
 const q = new URLSearchParams(location.search), $ = i => document.getElementById(i), T = window.SHEEP_TEST || null;
-const view = new View($('gl')), hud = new Hud(); let face = 0, s = null, frame = null, mig = null, mode = 'home', roleTip = 0, fireT = 0, seq = 0, lastMine = null, ready = false;
+const view = new View($('gl')), hud = new Hud(); let face = 0, s = null, frame = null, mig = null, mode = 'home', roleTip = 0, fireT = 0, seq = 0, lastMine = null, ready = false, skin = loadSkin(), agreed = false; const secret = hex(16); try { agreed = localStorage.getItem('sheepMatchOk') === '1'; } catch { }
 const room = () => s?.room || null, meP = () => room()?.players.find(p => p.id === s.me), nameOf = id => room()?.players.find(p => p.id === id)?.name || (frame === menu ? '' : '玩家'), skinOf = id => frame === menu ? id : room()?.players.find(p => p.id === id)?.skin || 0;
 
 /* 首頁與等待室的展示角色 */
@@ -26,22 +28,33 @@ const act = {
   host(v) { const n = this.name(v); if (n !== null) this.enter(n, x => x.host(), '正在開房間'); },
   join(v, c) { const n = this.name(v); if (n === null) return; if (!okCode(c)) { ui.err('房號是 6 位數字'); return; } this.enter(n, x => x.join(c), '正在加入房間 ' + c); },
   async enter(name, go, text, offline = false) {
-    const my = ++seq; ui.err(''); ui.busy(text, null, true); if (s) s.leave(); const x = make(name, offline);
-    try { await go(x); if (my !== seq) { x.leave(); return; } s = x; mig = null; ui.busy(null); if (!offline) try { history.replaceState(null, '', linkFor(x.code).replace(location.origin, '') + (q.has('debug') ? '&debug' : '')); } catch { } phase(room().phase); refresh(); teach(); }
-    catch (e) { if (my !== seq) return; ui.busy(null); ui.err(e.message || '連線失敗，請再試一次'); if (e.code === undefined) console.error(e); }
+    const my = ++seq; ui.err(''); ui.busy(text, null, true); this.drop(); if (s) s.leave(); const x = this.pend = make(name, offline);
+    try { await go(x); if (my !== seq) { x.leave(); return; } this.pend = null; s = x; mig = null; ui.busy(null); if (!offline) try { history.replaceState(null, '', linkFor(x.code).replace(location.origin, '') + (q.has('debug') ? '&debug' : '')); } catch { } phase(room().phase); refresh(); teach(); }
+    catch (e) { if (my !== seq) return; this.pend = null; ui.busy(null); ui.err(e.message || '連線失敗，請再試一次'); if (e.code === undefined) console.error(e); }
   },
+  /** 選造型：記在這台裝置，連線中就告訴大家 */
+  skin(v) { if (s && room() && s.setSkin(v) === false) return; if (s) s.skin = v; skin = v; saveSkin(v); ui.skin(v); },
+  /** 自由配對：第一次先看提醒，同意才連線。名字不會交給配對的房間 */
+  match() {
+    if (!agreed) return ui.consent(true); seq++; ui.err(''); saveName($('name').value); this.drop(); if (s) s.leave(); this.clearLink(); const x = s = make('', false, true); mig = null; seeking();
+    x.match().catch(e => { if (s !== x) return; s = null; home(); ui.err(e.code ? e.message : '連線失敗，請再試一次'); if (!e.code) console.error(e); });
+  },
+  agreed: () => agreed, agree() { if (agreed) return; agreed = true; try { localStorage.setItem('sheepMatchOk', '1'); } catch { } this.match(); }, matching: () => !!s?.mt, waiting: () => !!s?.mt && room()?.phase === 'lobby',
+  /** 等太久，改玩別的 */
+  instead(to) { s?.leave(); if (to === 'solo') this.soloMenu($('name').value); else this.host($('name').value); },
   /** 電腦模式：先選設定，按開始才建立離線房 */
   soloMenu(v) { if (this.name(v) !== null) soloScreen(); }, home() { home(); }, offline: () => !!s?.offline,
   solo(o) { const n = this.name($('name').value); if (n !== null) this.enter(n, x => x.solo(o), '準備中', true); else home(); },
   bots(d) { const r = room(); if (s?.isHost && r) s.setBots(Math.max(0, r.players.filter(p => p.bot).length + d)); },
-  cancel() { seq++; ui.busy(null); }, clearLink() { history.replaceState(null, '', location.pathname); },
-  volunteer() { s?.setVolunteer(!meP()?.volunteer); }, start() { s?.start(); }, restart() { s?.restart(); }, toLobby() { if (s?.offline) { s.leave(); soloScreen(); } else s?.toLobby(); }, kick(id) { s?.kick(id); }, pick(o) { if (s?.isHost) s.setPick(o); },
+  /** 正在連的那一個馬上停掉，不然會在背景連上，房主那邊多出一個人 */
+  drop() { const x = this.pend; this.pend = null; x?.leave(); }, cancel() { seq++; this.drop(); ui.busy(null); }, clearLink() { const u = new URLSearchParams(location.search); u.delete('room'); try { history.replaceState(null, '', location.pathname + (u.size ? '?' + u : '')); } catch { } },
+  volunteer() { s?.setVolunteer(!meP()?.volunteer); }, start() { s?.start(); }, restart() { s?.restart(); }, toLobby() { if (s?.mt) s.leave(); else if (s?.offline) { s.leave(); soloScreen(); } else s?.toLobby(); }, kick(id) { s?.kick(id); }, pick(o) { if (s?.isHost) s.setPick(o); },
   toggle(id) { const p = room().pick, l = p.ids.includes(id) ? p.ids.filter(i => i !== id) : [...p.ids, id]; if (l.length > GAME.maxNian) return ui.toast(`最多指定 ${GAME.maxNian} 隻年獸`); s.setPick({ mode: 'manual', ids: l }); },
   leave() { s?.leave(); },
 };
-const guide = new Guide(act); $('bguide').addEventListener('click', () => { act.click(); guide.show(); });
+const guide = new Guide(act, () => briefClosed()); for (const i of ['bguide', 'mguide']) $(i).addEventListener('click', () => { act.click(); guide.show(); $('match').inert = true; }); { const f = guide.hide; guide.hide = function () { f.call(this); $('match').inert = false; }; }
 /** 朋友加入後自動跳一次玩法；同一間房只跳一次，重新整理也不再跳。房主不跳，因為要給人掃 QR Code */
-function teach() { const r = room(); if (!r || s.isHost || s.offline) return; const k = 'sheep-taught-' + r.code; try { if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1'); } catch { if (teach.last === r.code) return; } teach.last = r.code; if (r.phase === 'lobby') guide.show(); }
+function teach() { const r = room(); if (!r || s.isHost || s.offline || s.mt) return; const k = 'sheep-taught-' + r.code; try { if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1'); } catch { if (teach.last === r.code) return; } teach.last = r.code; if (r.phase === 'lobby') guide.show(); }
 const ui = new Ui(act), device = new Device(view, d => ui.device(d)); ui.mute(snd.isMuted());
 const input = new Input({ zone: $('zone'), stick: $('stick'), knob: $('knob'), look: $('look'), onLook: px => view.spin(px), buttons: hud.btn, onSkill: i => { snd.unlock(); if (mig || !s) return; const a = frame?.actors.find(a => a.id === s.me), ok = a && a.cd[i] <= .2 && ['idle', 'run', 'throw', 'puff', 'dash'].includes(a.act); sendInput(); s.skill(i); hud.press(i, ok); if (ok) navigator.vibrate?.(12); else if (a?.act !== 'stun') { snd.play('no', .5); hud.deny(i); } }, aim: {
   uses: i => i > 0 && meP()?.role === 'human',
@@ -62,39 +75,48 @@ function aims(A, g, a) {
   const big = a?.buff === 'huge' ? GIFT.huge : 1, L = a?.buff === 'triple' ? [0, -GIFT.spread, GIFT.spread] : [0], b = { x: g.x, z: g.z, off: A.out }, H = ARENA.half, lim = v => Math.max(-H, Math.min(H, v)); if (A.i !== 1) { const y = aimYaw(A); return L.map(o => ({ ...b, yaw: y + o, len: HUMAN.rocket.range, width: HUMAN.rocket.width * big })); }
   const t = aimSpot(A, g), dx = t.x - g.x, dz = t.z - g.z; return L.map(o => ({ ...b, r: HUMAN.throw.r * big, to: o ? { x: lim(g.x + dx * Math.cos(o) + dz * Math.sin(o)), z: lim(g.z + dz * Math.cos(o) - dx * Math.sin(o)) } : t }));
 }
-function make(name, offline) {
-  const o = { name }; if (offline) o.offline = true; else if (T?.transport) o.transport = T.transport; else if (q.has('bots')) { o.transport = offlineTransport(); o.bots = Math.min(GAME.maxPlayers - 1, +q.get('bots') || 3); }
+function make(name, offline, match) {
+  const o = { name, skin }; if (match) Object.assign(o, { match, secret, slotPrefix: T?.slotPrefix }); if (offline) o.offline = true; else if (T?.transport) o.transport = T.transport; else if (q.has('bots')) { o.transport = offlineTransport(); o.bots = Math.min(GAME.maxPlayers - 1, +q.get('bots') || 3); }
   const x = createSession(o), mine = f => (...a) => { if (s === x) f(...a); };
   x.on('change', mine(refresh)); x.on('phase', mine(phase)); x.on('event', mine(event)); x.on('migrate', mine(m => { mig = m.state === 'waiting' || m.state === 'chosen' ? m : null; ui.migrate(m, nameOf, x.me); input.enable(playing()); if (m.state === 'resumed' && m.newHostId) ui.toast(m.newHostId === x.me ? '你是新的房主' : '新房主：' + nameOf(m.newHostId)); }));
-  x.on('error', mine(e => ui.toast(e.msg || e.message || '發生錯誤'))); x.on('end', mine(e => { s = null; mig = null; ui.migrate(null); ui.ask(false); home(); if (e.why !== 'left') ui.err(e.msg); })); return x;
+  x.on('seek', mine(seeking)); x.on('error', mine(e => ui.toast(e.msg || e.message || '發生錯誤'))); x.on('end', mine(e => { s = null; mig = null; ui.migrate(null); ui.ask(false); if (['left', 'kicked'].includes(e.why)) act.clearLink(); home(); if (e.why !== 'left') ui.err(e.msg); })); return x;
 }
 const seated = () => !!s && !mig && ['countdown', 'play'].includes(room()?.phase) && ['human', 'nian'].includes(meP()?.role) && !(frame?.actors.find(a => a.id === s.me)?.act === 'dead');
 /** 開場教學蓋著時不能操作 */
 const playing = () => seated() && !guide.brief;
-function home() { mode = 'home'; guide.hide(); guide.end(); snd.music(true); view.fx.clear(); view.snap = true; view.shift(1, .7); hud.show(false); input.enable(false); document.body.dataset.at = 'home'; ui.screen('home'); ui.home(loadName(), codeFromUrl()); try { if (!codeFromUrl()) history.replaceState(null, '', location.pathname + (q.has('debug') || q.has('bots') ? location.search : '')); } catch { } }
+/** 按叉叉關掉開場說明：只收起卡片，倒數照走，數字改顯示在畫面中間 */
+function briefClosed() { hud.count(guide.n ?? ''); const n = meP()?.role === 'nian'; hud.tip(n ? '你是年獸' : '你是一般人', n ? '撐過 60 秒，不要被炸到血量歸零' : '在 60 秒內用鞭炮和沖天炮炸倒年獸'); roleTip = 3.3; input.enable(playing()); }
+function home() { mode = 'home'; ui.consent(false); guide.hide(); guide.end(); snd.music(true); view.fx.clear(); view.snap = true; view.shift(1, .7); hud.show(false); input.enable(false); document.body.dataset.at = 'home'; ui.screen('home'); ui.home(loadName(), codeFromUrl()); try { if (!codeFromUrl()) history.replaceState(null, '', location.pathname + (q.has('debug') || q.has('bots') ? location.search : '')); } catch { } }
+/** 配對畫面：還在找房間（剛按下去，或換一間）或在等人 */
+function seeking() { mode = 'match'; snd.music(true); view.fx.clear(); view.snap = true; view.shift(0, 0); hud.show(false); input.enable(false); document.body.dataset.at = 'match'; ui.screen('match'); waiting(); }
+function waiting() { if (mode !== 'match' || !s) return; const r = room(), n = r ? r.players.filter(p => p.on).length : 0; ui.match(r, s.me, s.isHost, s.since ? Date.now() - s.since : 0); guide.status(r?.count > 0 ? `${r.count} 秒後開始` : r ? `目前 ${n}／${MATCH.need} 人` : '正在找人'); }
+setInterval(waiting, 500);
 /** 電腦模式的設定畫面，背景和首頁一樣 */
 function soloScreen() { home(); mode = 'solo'; document.body.dataset.at = 'solo'; ui.screen('solo'); ui.solo(); }
 function phase(p) {
   if (p !== 'lobby') guide.hide(); if (p === 'countdown' && s.offline && ['nian', 'human'].includes(meP()?.role)) guide.start(meP().role); else guide.end();   // 房主一開始，玩法頁就自動關掉
-  if (p === 'lobby') { mode = 'lobby'; snd.music(true); view.fx.clear(); view.snap = true; view.shift(0, 0); hud.show(false); document.body.dataset.at = 'lobby'; ui.screen('lobby'); }
+  if (p === 'lobby' && s.mt) seeking();
+  else if (p === 'lobby') { mode = 'lobby'; snd.music(true); view.fx.clear(); view.snap = true; view.shift(0, 0); hud.show(false); document.body.dataset.at = 'lobby'; ui.screen('lobby'); }
   else if (p === 'countdown' || p === 'play') {
     if (mode !== 'game') { mode = 'game'; hud.show(true); document.body.dataset.at = 'game'; ui.screen(null); } if (p === 'countdown') { view.fx.clear(); view.snap = true; view.shift(0, 0); lastMine = null; face = meP()?.role === 'nian' ? 0 : Math.PI; }
     const r = meP()?.role; hud.setRole(r); if (guide.brief) { hud.tip(); hud.count(''); roleTip = 0; } else if (p === 'countdown') { r === 'nian' ? hud.tip('你是年獸', '撐過 60 秒，不要被炸到血量歸零') : r === 'human' ? hud.tip('你是一般人', '在 60 秒內用鞭炮和沖天炮炸倒年獸') : hud.tip('旁觀中', '下一局就能上場'); roleTip = 3.3; } else { hud.count('開始！'); snd.play('go'); setTimeout(() => hud.count(''), 700); if (r === 'spectator') { hud.tip('旁觀中', '下一局就能上場'); roleTip = 1e9; } }
   } else if (p === 'result') { const win = room().result?.winner, r = meP()?.role; mode = 'result'; snd.music(true); hud.show(false); document.body.dataset.at = 'result'; ui.screen('result'); snd.play(r === win || r === 'spectator' ? 'win' : 'lose'); view.fx.finale(18, bang); fireT = 9; view.shift(1, 1); view.snap = true; const w = frame?.actors.find(b => b.id === s.me && b.role === win) || frame?.actors.find(b => b.role === win && b.act !== 'dead'); view.orbit = (w?.yaw || 0) - .35; }
   input.enable(playing()); refresh();
 }
-function refresh() { const r = room(); if (!r) return; if (r.phase === 'lobby') { const n = r.players.filter(p => p.on).length; guide.status(`目前 ${n} 人` + (s.isHost ? '' : '，等房主開始')); } if (r.phase === 'lobby') ui.lobby(r, s.me, s.isHost, typeof s.link === 'string' ? s.link : linkFor(r.code)); else if (r.phase === 'result') ui.result(r, s.me, s.isHost); }
+function refresh() { const r = room(); if (!r) return; if (s.mt && r.phase === 'lobby') return waiting(); if (r.phase === 'lobby') { const n = r.players.filter(p => p.on).length; guide.status(`目前 ${n} 人` + (s.isHost ? '' : '，等房主開始')); } if (r.phase === 'lobby') ui.lobby(r, s.me, s.isHost, typeof s.link === 'string' ? s.link : linkFor(r.code)); else if (r.phase === 'result') ui.result(r, s.me, s.isHost); }
 const vol = e => { const p = view.look; return 1 / (1 + Math.hypot(e.x - p.x, e.z - p.z) * .09); }, bang = f => snd.play('firework', .5);
 let boomAt = null;   // 最近一次爆炸，用來判斷年獸往哪邊退
 function event(e) {
   const F = view.fx, me = s.me, v = vol(e), get = () => view.at(e.id);
   if (e.t === 'boom') { boomAt = e; F.boom(e.x, e.y, e.z, e.r || 1.8); F.shake = Math.max(F.shake, Math.min(1, v * 1.2 - .3)); snd.play('boom', v); }
   else if (e.t === 'hit') { F.wool(e.x, 1.25, e.z); F.scraps(e.x, 1.3, e.z, 14, 4, 6); const o = view.actors.get(e.id), b = boomAt, l = b && Math.hypot(e.x - b.x, e.z - b.z), dx = l > .05 ? (e.x - b.x) / l : 0, dz = l > .05 ? (e.z - b.z) / l : 0, px = Number.isFinite(e.dx) ? e.dx : dx, pz = Number.isFinite(e.dz) ? e.dz : dz; o?.hit?.(px, pz); if (e.hp > 0) F.skid(e, px, pz, o?.k); snd.play('hit', v); if (e.id === me) { hud.flash(); hud.say(`被炸到了！剩 ${Math.max(0, e.hp)} 滴`); navigator.vibrate?.(90); F.shake = Math.min(F.shake, .55); } else if (e.by === me) hud.say('炸到年獸了！'); }
+  else if (e.t === 'guard') { const o = view.actors.get(e.id); F.guard(o?.group.position.x ?? e.x, o?.group.position.z ?? e.z, o?.k); snd.play('guard', v); hud.tag(e.id, '沒傷到！', 1); if (e.id === me) hud.say('衝撞中，炸不到！'); else if (e.by === me) hud.say('牠在衝撞，炸不傷！'); }
+  else if (e.t === 'dent') { const o = view.actors.get(e.id); F.dent(e.x, e.z, o?.k); o?.hit?.(); snd.play('dent', v); hud.tag(e.id, '再一下！', 1.5); if (e.id === me) { hud.say('擋住一下！', '再被炸一下才扣血'); navigator.vibrate?.(40); } else if (e.by === me) hud.say('打中了！', '變大的年獸要再炸一下'); }
   else if (e.t === 'knock') { F.hitStar(e.x, 1, e.z); snd.play('knock', v); if (e.id === me) { input.aimEnd(false); hud.flash(); hud.say(e.kind === 'reflect' ? '被彈回來的炮炸飛了！' : e.kind === 'butt' ? '被年獸頂飛了！' : e.kind === 'puff' ? '被毛球彈開了！' : '被年獸撞飛了！', e.cut >= 0 ? '招式被打斷！' : ''); navigator.vibrate?.(90); F.shake = 1; } else if (e.by === me) hud.say(e.kind === 'reflect' ? '反彈成功！' : e.kind === 'butt' ? '頂飛了！' : e.kind === 'puff' ? '彈開了！' : '撞飛了！'); }
   else if (e.t === 'reflect') { F.reflect(e.x, e.y, e.z); snd.play('reflect', v); } else if (e.t === 'puff') { F.reflect(e.x, .9, e.z); snd.play('puff', v); } else if (e.t === 'charge') { F.wind(get, true, view.actors.get(e.id)?.k); snd.play('charge', v); } else if (e.t === 'dash') { F.wind(get, false); snd.play('dash', v); }
   else if (e.t === 'butt') snd.play('butt', v);
   else if (e.t === 'stun') snd.play('stun', e.id === me ? .9 : v * .6);
-  else if (e.t === 'giftdrop') snd.play('giftdrop', v); else if (e.t === 'gift') { F.gift(e.x, e.z); snd.play('gift', e.by === me ? 1 : v * .6); if (e.by === me) { hud.say(BUFF[e.kind]?.[1] || '拿到紅包！'); navigator.vibrate?.(30); } }
+  else if (e.t === 'giftdrop') snd.play('giftdrop', v); else if (e.t === 'gift') { F.gift(e.x, e.z); snd.play('gift', e.by === me ? 1 : v * .6); if (e.kind === 'rage') { rage.start(); snd.play('rage'); hud.say('狂暴模式！', `${GIFT.time.rage} 秒內大家的技能都沒有冷卻`); navigator.vibrate?.(60); } else if (e.by === me) { hud.say(BUFF[e.kind]?.[1] || '拿到紅包！'); navigator.vibrate?.(30); } }
   else if (e.t === 'throw') snd.play('throw', v); else if (e.t === 'rocket') { F.rocketLaunch(e.x, e.z, e.yaw); snd.play('rocket', v); } else if (e.t === 'pickup') { F.P.glow.add(e.x, .6, e.z, { s0: .5, s1: 1.8, life: .35, color: '#fff0c8', vy: 1 }); if (e.by === me) { snd.play('pickup'); hud.say('撿到羊毛'); } } else if (e.t === 'dead') { F.boom(e.x, 1, e.z, 2.6); F.wool(e.x, 1.2, e.z); F.scraps(e.x, 1.5, e.z, 60, 6, 8); snd.play('dead', v); hud.say(e.id === me ? '你倒下了，改為旁觀' : `${nameOf(e.id)} 被炸倒了！`); if (e.id === me) input.enable(false); }
 }
 /** 螢幕方向換成世界方向；沒推搖桿時維持原本面向 */
@@ -103,11 +125,11 @@ function sendInput() { const i = input.read(), l = Math.min(1, Math.hypot(i.x, i
 let last = performance.now(), perfT = 0, sumMs = 0, nMs = 0, dustT = 0;
 function loop(now) {
   requestAnimationFrame(loop); const ms = Math.max(0, now - last); last = now; if (document.hidden) return; const dt = Math.min(.05, ms / 1000); view.measure(ms); if (ms < 500) { sumMs += ms; nMs++; } if ((perfT += dt) > 1 && nMs) { perfT = 0; s?.reportPerf({ frameMs: sumMs / nMs }); sumMs = nMs = 0; }
-  const r = room(), live = s && r && r.phase !== 'lobby'; if (live && !mig && seated()) sendInput(); const f = live ? s.frame(now) : null; if (s && !live) s.frame(now); if (!s) mig = null;
+  const r = room(), live = s && r && r.phase !== 'lobby'; if (live && !mig && seated()) sendInput(); const f = live ? s.frame(now) : null; if (s && !live) s.frame(now); const cut = !live && !!room() && room().phase !== 'lobby'; if (!s) mig = null;   // cut：配對滿了，就在這一格開局
   if (live && f.actors.length) frame = f; else if (!live) frame = menu; const a = live ? frame.actors.find(a => a.id === s.me) : null; if (a && a !== lastMine) { if (!lastMine || ['fly', 'down', 'charge', 'dash'].includes(a.act)) face = !lastMine && a.role === 'nian' && a.act === 'idle' ? Math.atan2(-a.x, -a.z) : a.yaw; lastMine = a; }
   // 腳步與衝刺的揚塵
   if (live && (dustT -= dt) <= 0) { dustT = .07; for (const b of frame.actors) { const v = Math.hypot(b.vx, b.vz), P = view.fx.P; if (b.act === 'charge' || b.act === 'dash') { P.foot.add(b.x, .05, b.z, { s0: 1, s1: b.role === 'nian' ? 3.4 : 2, life: .5, vy: .3, ry: Math.random() * 6, color: '#ffe0c6' }); if (b.act === 'charge') P.trail.add(b.x, .02, b.z, { s0: .5, s1: 1.1, life: .4, ry: b.yaw, color: '#ffdcc0' }); } else if (v > 3 && b.act === 'run' && Math.random() < .22) P.foot.add(b.x, .03, b.z, { s0: .5, s1: 1.1, life: .35, ry: Math.random() * 6, color: '#f0cdb0' }); } }
-  const win = r?.result?.winner, watch = a && a.act !== 'dead' && r.phase !== 'result', best = win && frame.actors.find(b => b.id === s.me && b.role === win) || win && frame.actors.find(b => b.role === win && b.act !== 'dead') || a; if (input.aim) { input.aimKeys(dt); if (!canAim(a)) input.aimEnd(false); } view.update(mig ? 0 : dt, frame, { me: r?.phase === 'result' ? best?.id : s?.me, skinOf, mode: !live ? 'menu' : r.phase === 'result' ? 'result' : watch ? 'follow' : 'watch', mood: r?.phase === 'result' ? b => ['dead', 'fly', 'down'].includes(b.act) ? null : b.role === win ? 'cheer' : 'sad' : null });
+  const win = r?.result?.winner, watch = a && a.act !== 'dead' && r.phase !== 'result', best = win && frame.actors.find(b => b.id === s.me && b.role === win) || win && frame.actors.find(b => b.role === win && b.act !== 'dead') || a; if (input.aim) { input.aimKeys(dt); if (!canAim(a)) input.aimEnd(false); } view.update(mig ? 0 : dt, frame, { me: r?.phase === 'result' ? best?.id : s?.me, skinOf, mode: !live ? 'menu' : r.phase === 'result' ? 'result' : watch ? 'follow' : 'watch', mood: r?.phase === 'result' ? b => ['dead', 'fly', 'down'].includes(b.act) ? null : b.role === win ? 'cheer' : 'sad' : null }); if (cut) view.snap = true;
   if (input.aim) { const g = view.at(s.me); if (g) view.fx.aim(aims(input.aim, g, a)); }
   if (live && r.phase !== 'result') { hud.update(f, s.me, nameOf); if (r.phase === 'countdown' && f.pre > 0) { if ((guide.brief ? guide : hud).count('' + Math.ceil(f.pre))) snd.play('tick'); } if (mode === 'game' && r.phase === 'play') snd.music(true, !mig && f.timeLeft <= 10); if (roleTip > 0 && (roleTip -= dt) <= 0) hud.tip(); if (a?.act === 'dead' && input.on) input.enable(false); }
   if (mode === 'result' && (fireT -= dt) <= 0) { fireT = .9; view.fx.finale(1, bang); }
@@ -116,6 +138,6 @@ function loop(now) {
 document.addEventListener('pointerdown', () => snd.unlock(), { passive: true });
 (async () => {
   ui.busy('載入中', 0); try { await view.load(p => ui.busy('載入中', p)); } catch (e) { console.error(e); ui.busy('載入失敗，請重新整理網頁', null); return; }
-  if (q.has('q')) { view.lock = true; view.setLevel(+q.get('q') || 0); } frame = menu; ui.busy(null); home(); ready = true; last = performance.now(); requestAnimationFrame(loop);
+  shoot(view); ui.skins(skin); if (q.has('q')) { view.lock = true; view.setLevel(+q.get('q') || 0); } frame = menu; ui.busy(null); home(); ready = true; last = performance.now(); requestAnimationFrame(loop);
 })();
 if (q.has('debug')) window.sheep = { view, hud, ui, act, input, get s() { return s; }, get frame() { return frame; }, get ready() { return ready; }, menu, cleanName, device, guide };

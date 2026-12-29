@@ -26,6 +26,9 @@ const plate = (geo, cap, frag, o) => { const k = new T.InstancedBufferAttribute(
 #include <colorspace_fragment>
 }`, ...o }), cap); m.frustumCulled = false; m.count = 0; m.visible = false; m.instanceMatrix.setUsage(T.DynamicDrawUsage); return m; };
 
+/** 狂暴模式還剩幾秒。frame() 有 rage 就用它（中途加入、換房主後也對）；沒有就從收到事件那一刻自己倒數 */
+export const rage = { until: 0, start() { this.until = performance.now() + GIFT.time.rage * 1000; }, stop() { this.until = 0; }, left(f) { return !f || f.phase !== 'play' ? 0 : (l => l > .04 ? l : 0)(Number.isFinite(f.rage) ? f.rage : (this.until - performance.now()) / 1000); } };   // 房主畫面的時間會往回補一格，歸零後還剩一點點，所以太小就算 0
+
 export class Gifts {
   constructor(scene) {
     this.t = 0; this.L = new Map(); this.list = [];

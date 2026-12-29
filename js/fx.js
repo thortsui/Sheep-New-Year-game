@@ -4,7 +4,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { one, MAT } from './view_assets.js';
 import { bake } from './map.js';
 import { ARENA, HUMAN, NIAN, GIFT } from './config.js';
-import { pose, scaleOf, bigOf } from './sim.js';
+import { pose, scaleOf, bigOf, rateOf } from './sim.js';
+import { rage } from './gift.js';
 
 const { sin, cos, PI, random, min, max } = Math, R = (a, b) => a + random() * (b - a), pick = a => a[random() * a.length | 0];
 const M = new T.Matrix4(), Q = new T.Quaternion(), Q2 = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), C = new T.Color(), C2 = new T.Color(), E = new T.Euler(), Y = new T.Vector3(0, 1, 0), Z = new T.Vector3(0, 0, 1);
@@ -148,7 +149,7 @@ export class Fx {
     p.sweep = new Pool(scene, sweep(), faded({ vertexColors: true, side: T.DoubleSide }), 24, { fade: true, order: 4 });   // 頂的半圓掃擊
     const paper = new T.PlaneGeometry(.11, .15); p.paper = new Pool(scene, paper, new T.MeshBasicMaterial({ side: T.DoubleSide, toneMapped: false }), 620);
     const cr = prop('cracker'), ro = prop('rocket'), tu = prop('tuft'); p.tuft = new Pool(scene, tu.geo, tu.mat, 420); this.trail = new Trails(scene);
-    this.cr = new Fill(scene, cr.geo, cr.mat, 170); this.ro = new Fill(scene, ro.geo, ro.mat, 80); this.wo = new Fill(scene, one('wool_ball'), MAT.wool, 44); this.wo.m.castShadow = false;
+    this.cr = new Fill(scene, cr.geo, cr.mat, 260); this.ro = new Fill(scene, ro.geo, ro.mat, 120); this.wo = new Fill(scene, one('wool_ball'), MAT.wool, 44); this.wo.m.castShadow = false;
     this.sh = new Fill(scene, quad.clone().rotateX(-PI / 2), new T.MeshBasicMaterial({ map: radial([[0, 'rgba(20,4,8,.62)'], [.5, 'rgba(20,4,8,.4)'], [1, 'rgba(20,4,8,0)']]), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 130, 1);
     this.dz = new Fill(scene, star3(), new T.MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false }), 60, 4); this.dz.m.name = 'dizzy';   // 暈眩時繞頭的星星
     // 身上有紅包效果的人：腳下一圈金色光環
@@ -183,6 +184,10 @@ return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(
   skid(a, x, z, k = 1) { for (let i = this.n(8), n = i; i--;) { const d = 1.5 * i / n; this.P.foot.add(a.x + x * d + R(-.5, .5) * k, .05, a.z + z * d + R(-.5, .5) * k, { delay: i / n * .18, vx: -x * R(.5, 2), vz: -z * R(.5, 2), vy: .3, drag: 3, s0: .7 * k, s1: 2 * k, life: .4, ry: R(0, 6), color: '#ffe6cc' }); } }
   /** 碰到紅包：金光一閃、星星往上噴、紅金紙屑 */
   gift(x, z) { const p = this.P; p.rglow.add(x, 1.5, z, { s0: 1, s1: 3, life: .3, hold: .3 }); p.rring.add(x, .08, z, { s0: .6, s1: 5.5, life: .5, color: '#ffe27a', pop: .8, hold: .35 }); p.rring.add(x, 1.35, z, { s0: .6, s1: 2.5, life: .36, color: '#fff6cc', rx: PI / 2 - .3, pop: .8, hold: .3 }); for (let i = this.n(26), n = i; i--;) { const a = i / n * 2 * PI, v = R(1.5, 5); p.rstar.add(x, R(.5, 1.5), z, { rz: R(0, 6), wz: R(-7, 7), vx: sin(a) * v, vz: cos(a) * v, vy: R(2, 7), g: 7, drag: 1, s0: R(.5, .9), s1: .3, life: R(.6, 1.1), color: pick(['#fff8d0', '#ffd84a', '#ffb81e']), hold: .6 }); } this.scraps(x, 1.1, z, 22, 4, 5); }
+  /** 衝撞中被炸到但沒受傷：一圈立起來的金盾閃一下，火星往外彈開 */
+  guard(x, z, k = 1) { const p = this.P; for (const [y, rx] of [[1.2, PI / 2], [1.2, 0], [.08, 0]]) p.rring.add(x, y * (y > 1 ? k : 1), z, { s0: 2 * k, s1: 4.4 * k, life: .42, color: '#ffe89a', rx, pop: .7, hold: .5 }); for (let i = this.n(12), n = i; i--;) { const a = i / n * 2 * PI; p.rstar.add(x + sin(a) * 1.5 * k, R(.6, 1.9) * k, z + cos(a) * 1.5 * k, { vx: sin(a) * 6, vz: cos(a) * 6, vy: R(0, 3), g: 9, drag: 1, s0: .6, s1: .2, life: .5, color: pick(['#ffffff', '#fff3b0', '#ffd84a']), rz: R(0, 6), hold: .5 }); } }
+  /** 變大時的第一下：有打中，但還沒扣血。少少的毛屑和一小圈淡金光，和扣血時的羊毛噴飛分得出來 */
+  dent(x, z, k = 1) { const p = this.P; p.rring.add(x, 1.2 * k, z, { s0: .8 * k, s1: 2 * k, life: .35, color: '#ffe2b0', rx: PI / 2 - .3, pop: .7, hold: .25 }); for (let i = this.n(8); i--;) { const a = R(0, 2 * PI); p.tuft.add(x + sin(a) * k, 1.4 * k, z + cos(a) * k, { vx: sin(a) * 4, vz: cos(a) * 4, vy: R(2, 4), g: 6, drag: 1.5, s0: .7, s1: 1, color: '#e5141c', life: .9, hold: .6, floor: .08, rx: R(0, 6), ry: R(0, 6), wx: R(-6, 6), wz: R(-6, 6) }); } this.scraps(x, 1.4 * k, z, 8, 4, 4); }
   /** 變澎的一圈羊毛：360 度往外噴，飛遠再慢慢飄下來。只是特效，撿不到 */
   woolRing(x, z, k = 1) {
     const p = this.P, n = this.n(52), a0 = R(0, 6); for (let i = 0; i < n; i++) { const a = a0 + (i + R(-.4, .4)) / n * 2 * PI, far = i % 3, v = far ? R(12, 17) : R(6, 10), s = R(.9, 1.7); p.tuft.add(x + sin(a) * 1.3 * k, R(.7, 2.4) * k, z + cos(a) * 1.3 * k, { vx: sin(a) * v * k, vz: cos(a) * v * k, vy: far ? R(1, 3.2) : R(3.5, 6), g: far ? 2.1 : 3.4, drag: 2.3, s0: s * .5, s1: s, color: pick(['#e5141c', '#e5141c', '#c40c18', '#ff3a2a', '#ffc23a']), life: R(1.2, 2.1), hold: .6, pop: .12, floor: .08, rx: R(0, 6), ry: R(0, 6), wx: R(-7, 7), wy: R(-5, 5), wz: R(-7, 7) }); }
@@ -196,7 +201,8 @@ return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(
       const k = scaleOf(a), r = NIAN.butt.r * k; p.sweep.add(a.x, .1, a.z, { ry: a.yaw, s0: r, s1: r, life: .13, hold: .5, color: '#ffffff' }); p.sweep.add(a.x, .09, a.z, { ry: a.yaw, s0: r * .7, s1: r, life: .34, pop: .4, hold: .4, color: '#ffffff' }); p.sweep.add(a.x, .95 * k, a.z, { ry: a.yaw, s0: r * .4, s1: r * .96, life: .24, pop: .6, hold: .35, color: '#fff2cc' });
       for (let i = this.n(13), n = i - 1; i--;) { const e = i / n, d = a.yaw + (.5 - e) * NIAN.butt.angle, u = sin(d), w = cos(d); p.foot.add(a.x + u * r * .6, .05, a.z + w * r * .6, { delay: e * .1, vx: u * 4 * k, vz: w * 4 * k, drag: 3, s0: .8 * k, s1: 2.6 * k, life: .45, ry: d, color: '#ffe6cc' }); p.rstar.add(a.x + u * r * .8, .7 * k, a.z + w * r * .8, { delay: e * .1, vx: u * 5 * k, vz: w * 5 * k, vy: R(1, 3), g: 8, s0: .5 * max(.7, k), s1: .2, life: .4, color: pick(HOT), rz: R(0, 6), hold: .4 }); }
     }
-    else if (a.act === 'charge') { p.ring.add(a.x, .08, a.z, { s0: .8, s1: 5, life: .35, color: '#ffd68a', k: 1.4, pop: .9, hold: .3 }); for (let i = this.n(9); i--;) p.smoke.add(a.x - s * .8 + R(-.5, .5), .25, a.z - c * .8 + R(-.5, .5), { vx: -s * R(2, 7) + R(-2, 2), vz: -c * R(2, 7) + R(-2, 2), vy: R(.3, 1.8), drag: 2.6, s0: .5, s1: R(1, 1.7), life: R(.45, .8), ry: R(0, 6), color: '#fff0dc', hold: .3 }); }
+    else if (a.act === 'charge') { const k = scaleOf(a), id = a.id, life = NIAN.charge.time / rateOf(a), f = q => { const o = this.pos?.get(id); if (o?.act !== 'charge') { q.life = min(q.life, q.t + .08); return; } q.x = o.x; q.z = o.z; }; for (const [y, rx] of [[1.2 * k, PI / 2], [.09, 0]]) p.rring.add(a.x, y, a.z, { s0: 3.3 * k, s1: 3.5 * k, life, color: '#ffe07a', rx, ry: rx ? a.yaw : 0, pop: .15, hold: .85, follow: f });   // 衝出去的時候炸不到：身上套一圈金光
+      p.ring.add(a.x, .08, a.z, { s0: .8, s1: 5, life: .35, color: '#ffd68a', k: 1.4, pop: .9, hold: .3 }); for (let i = this.n(9); i--;) p.smoke.add(a.x - s * .8 + R(-.5, .5), .25, a.z - c * .8 + R(-.5, .5), { vx: -s * R(2, 7) + R(-2, 2), vz: -c * R(2, 7) + R(-2, 2), vy: R(.3, 1.8), drag: 2.6, s0: .5, s1: R(1, 1.7), life: R(.45, .8), ry: R(0, 6), color: '#fff0dc', hold: .3 }); }
     else if (a.act === 'down' && was === 'fly') { for (let i = 0; i < 8; i++) { const d = i * PI / 4; p.foot.add(a.x + sin(d) * .5, .06, a.z + cos(d) * .5, { vx: sin(d) * 3, vz: cos(d) * 3, drag: 3, s0: 1.4, s1: 3.2, life: .6, ry: d, color: '#ffeedd' }); } p.ring.add(a.x, .07, a.z, { s0: .5, s1: 3, life: .35, color: '#ffd9a0' }); }
   }
   /** 天上放一朵煙火；y0 是升空起點 */
@@ -207,7 +213,7 @@ return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(
   update(dt, cam, frame) {
     this.t += dt; this.shake = max(0, this.shake - dt * 2.6); const p = this.P;
     for (let i = this.show.length - 1; i >= 0; i--) { const s = this.show[i]; if ((s.t += dt) < 0) continue; s.y += s.v * dt; if ((s.tr -= dt) <= 0) { s.tr = .03; p.glow.add(s.x, s.y, s.z, { s0: .7, s1: .2, life: .4, color: '#ffc27a', hold: 0 }); } if (s.y >= s.h) { this.show.splice(i, 1); const w = p[s.n], o = { ry: R(0, 6), color: FWC[this.fwc = (this.fwc + 1 || 0) % FWC.length], hold: .35, vy: -.3, life: 1.7, pop: .35 }; w.add(s.x, s.h, s.z, { ...o, s0: .5, s1: R(3.2, 4.6), rx: R(-.3, .3) }); w.add(s.x, s.h, s.z, { ...o, s0: .3, s1: 2.2, delay: .06, life: 1.3, ry: R(0, 6), color: '#fff8e0' }); p.glow.add(s.x, s.h, s.z, { s0: 3, s1: 14, life: .5, color: '#ff9a50', k: .35, hold: .1 }); for (let j = this.n(14); j--;) { const a = R(0, 2 * PI), e = R(-.6, 1), v = R(3, 7); p.rstar.add(s.x, s.h, s.z, { vx: sin(a) * v, vz: cos(a) * v, vy: e * v, g: 3, drag: .9, s0: .6, s1: .3, life: R(1, 1.9), color: pick(['#ffffff', '#ff5a1a', '#e01a14', '#fff6d0']) }); } s.bang?.(s); } }
-    const f = frame; this.cr.begin(); this.ro.begin(); this.wo.begin(); this.halo.begin(); this.dz.begin();
+    const f = frame, hot = rage.left(f); this.pos = new Map(f ? f.actors.map(a => [a.id, a]) : []); this.cr.begin(); this.ro.begin(); this.wo.begin(); this.halo.begin(); this.dz.begin();
     if (f) {
       for (const s of f.shots) {
         V.set(s.x, s.y, s.z);
@@ -231,17 +237,19 @@ return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(
         if (!o.ring && a.actT >= PUFF.pop) { o.ring = true; this.woolRing(a.x, a.z, scaleOf(a)); }
         if (a.actT > PUFF.leak && (o.air -= dt) <= 0) { o.air = .045; const d = a.yaw + PI + sin(this.t * 31) * .9; const g = scaleOf(a); p.smoke.add(a.x + sin(d) * 1.1 * g, 1.2 * g, a.z + cos(d) * 1.1 * g, { vx: sin(d) * 6, vz: cos(d) * 6, vy: R(-.5, 1.5), drag: 2, s0: .3, s1: 1, life: .4, ry: R(0, 6), color: '#ffffff', hold: .2 }); }
       }
-      this.buffs(f.actors, dt);
+      this.buffs(f.actors, dt, hot);
       if (this.last.size > 260) this.last.clear();
       for (const w of f.wools) { V.set(w.x, .06 + abs2(sin(this.t * 2.6 + w.id)) * .1, w.z); Q.setFromAxisAngle(Y, this.t * .8 + w.id); this.wo.put(M.compose(V, Q, S.setScalar(1.35))); }
     }
     this.cr.end(); this.ro.end(); this.wo.end(); this.halo.end(); this.dz.end(); this.trail.update(cam, this.t); this.warn.set(f ? f.warns : [], this.t); for (const k in p) p[k].update(dt, cam);
   }
   /** 別人也看得出誰有效果：腳下金環；三倍＝三顆鞭炮繞著轉、大顆砲＝頭上一顆大鞭炮（自己的不畫，會擋住視線）；年獸冷卻變快＝身邊一圈金星；變大縮小看體型就知道 */
-  buffs(list, dt) {
+  buffs(list, dt, hot = 0) {
     this.bt = (this.bt || 0) - dt; const tick = this.bt <= 0; if (tick) this.bt = .07;
+    if (hot > 0 && tick) for (let i = this.n(4); i--;) this.P.rstar.add(R(-ARENA.half, ARENA.half), R(0, .5), R(-ARENA.half, ARENA.half), { vy: R(1.6, 3.2), vx: R(-.4, .4), s0: .5, s1: .2, life: R(1, 1.6), color: pick(['#ffd84a', '#ff9a2a', '#ff6a30']), rz: R(0, 6), wz: R(-3, 3), pop: .2, hold: .5 });   // 狂暴模式：整個院子慢慢往上飄的火星
     for (const a of list) {
       if (a.act === 'stun') { const k = this.size?.(a.id) ?? scaleOf(a), q = min(1, max(0, a.actT - .05) / .1) * min(1, max(0, (stunLen - a.actT) / .12)); if (q > 0) for (let i = 0; i < 5; i++) { const d = this.t * 8 + i * 2 * PI / 5; Q.setFromEuler(E.set(0, this.t * 6 + i, .2, 'YXZ')); this.dz.put(M.compose(V.set(a.x + sin(a.yaw) * .75 * k + sin(d) * .85 * k, a.y + (2.3 + .1 * sin(d * 2)) * k, a.z + cos(a.yaw) * .75 * k + cos(d) * .85 * k), Q, S.setScalar(.27 * q * max(.75, k)))); } }
+      if (hot > 0 && !a.buff && a.act !== 'dead') { const r = (a.role === 'nian' ? 3.4 : 1.8) * scaleOf(a); Q.identity(); this.halo.put(M.compose(V.set(a.x, .05, a.z), Q, S.set(r, 1, r))); }   // 狂暴模式：人人腳下一圈金光
       if (!a.buff || a.act === 'dead') continue; const k = scaleOf(a), nian = a.role === 'nian', end = a.buffT < 2 && a.buffT > 0 && sin(this.t * 16) < -.2, r = (nian ? 3.6 : 1.9) * k * (1 + .05 * sin(this.t * 6)); if (end) continue;   // 快結束時一閃一閃
       Q.identity(); this.halo.put(M.compose(V.set(a.x, .05, a.z), Q, S.set(r, 1, r)));
       if (a.buff === 'triple') for (let i = 0; i < 3; i++) { const d = this.t * 3.2 + i * 2 * PI / 3; Q.setFromEuler(E.set(.35, d, .25, 'YXZ')); this.cr.put(M.compose(V.set(a.x + sin(d) * .85, a.y + 1.15 + .1 * sin(this.t * 4 + i * 2), a.z + cos(d) * .85), Q, S.setScalar(2.2))); }

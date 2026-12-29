@@ -14,7 +14,7 @@ const PIC = {
 };
 /** 等待室每招一句話；開場每招最多 6 個字 */
 const SAY = {
-  charge: [`往前衝 ${NIAN.charge.dist} 公尺，撞飛人`, '往前撞飛'], butt: [`前面 ${Math.round(NIAN.butt.angle * 180 / Math.PI)} 度都頂飛`, '頂飛前面'], puff: ['變成毛球，把炮彈回去', '彈回炮'],
+  charge: [`往前衝 ${NIAN.charge.dist} 公尺撞飛人，衝時炸不到`, '往前撞飛'], butt: [`前面 ${Math.round(NIAN.butt.angle * 180 / Math.PI)} 度都頂飛`, '頂飛前面'], puff: ['變成毛球，把炮彈回去', '彈回炮'],
   dash: ['快跑一小段，躲開年獸', '快跑躲開'], throw: ['丟到選的地方，落地爆炸', '拖曳丟過去'], rocket: ['直直飛出去，瞄準再放', '拖曳瞄準'],
 };
 const pic = d => { const e = el('i', 'pic'); e.innerHTML = svg(d); e.setAttribute('aria-hidden', 'true'); return e; };
@@ -22,32 +22,37 @@ const line = (d, b, t) => { const e = el('li'), x = el('div'); x.append(el('b', 
 const skills = (role, k) => SKILL[role].map(([i, n], j) => { const e = el('li', 'k' + (j + 1)), x = el('div'); x.append(el('b', '', n), el('span', '', SAY[i][k])); e.append(pic(ICON[i]), x); return e; });
 
 export class Guide {
-  /** act：click() 按鍵聲 */
-  constructor(act) {
-    this.act = act; this.open = false; this.brief = false; this.page = 0; const G = GAME, R = GIFT, P = this.pages = [];
+  /** act：click() 按鍵聲；onSkip：開場說明被玩家自己關掉 */
+  constructor(act, onSkip = () => { }) {
+    this.act = act; this.onSkip = onSkip; this.open = false; this.brief = false; this.page = 0; const G = GAME, R = GIFT, P = this.pages = [];
     const add = (t, ...l) => { const s = el('section', 'gpage'); s.setAttribute('aria-label', t); s.append(el('h3', '', t), ...l); P.push(s); return s; }, list = (c, ...l) => { const u = el('ul', c); u.append(...l); return u; };
     add('誰會贏？', list('glist two2', line(PIC.nian, '年獸', `撐過 ${G.time} 秒就贏`), line(PIC.human, '一般人', `${G.time} 秒內炸倒所有年獸就贏`)));
     add('怎麼操作？', list('glist', line(PIC.stick, '左手推搖桿', '走路'), line(PIC.tap, '右手按按鈕', '放招式'), line(PIC.swipe, '年獸：滑右邊螢幕', '轉視角'), line(PIC.aim, '一般人：按住拖曳', '瞄準，放開就發射')), el('p', 'gkey', '電腦鍵盤：WASD 走路，J、K、L 放招'));
     const col = (n, role) => { const d = el('div', 'gcol ' + role); d.append(el('h4', '', n), list('gskill', ...skills(role, 0))); return d; }, two = el('div', 'gcols'); two.append(col('年獸', 'nian'), col('一般人', 'human')); add('有什麼招式？', two);
-    add('要記得！', list('glist', line(PIC.gift, '碰到紅包', '得到隨機的神奇效果'), line(PIC.rain, `最後 ${R.rush} 秒`, '會下紅包雨'), line(PIC.dizzy, '年獸被炸到', `會暈 ${NIAN.stun.time} 秒，快趁機進攻`), line(PIC.cut, '一般人放招時', '被年獸打飛，那一招就沒了')));
+    add('要記得！', list('glist', line(PIC.gift, '碰到紅包', `得到隨機效果；狂暴模式 ${R.time.rage} 秒，大家招式都沒冷卻`), line(PIC.rain, `最後 ${R.rush} 秒`, '會下紅包雨'), line(PIC.dizzy, '年獸被炸到', `會暈 ${NIAN.stun.time} 秒，快趁機進攻`), line(PIC.cut, '一般人被打飛', `${HUMAN.up} 秒後才能動，放到一半的招也沒了`)));
     this.track = $('gtrack'); this.track.append(...P); this.dots = P.map((_, i) => { const b = el('i'); $('gdots').append(b); return b; });
-    const on = (i, f) => $(i).addEventListener('click', () => { act.click(); f(); }); on('gclose', () => this.hide()); on('gprev', () => this.to(this.page - 1)); on('gnext', () => this.page < P.length - 1 ? this.to(this.page + 1) : this.hide());
+    const on = (i, f) => $(i).addEventListener('click', () => { act.click(); f(); }); on('gclose', () => this.shut()); on('bclose', () => this.shut());
+    // 點卡片外面也關；剛跳出來的 0.4 秒不算，免得連按「加入」「開始」時一閃就關掉
+    for (const i of ['guide', 'brief']) $(i).addEventListener('click', e => { if (e.target === $(i) && performance.now() - this.at > 400) this.shut(); });
+    on('gprev', () => this.to(this.page - 1)); on('gnext', () => this.page < P.length - 1 ? this.to(this.page + 1) : this.shut());
     this.track.addEventListener('scroll', () => { const w = this.track.clientWidth; if (w) this.mark(Math.round(this.track.scrollLeft / w)); }, { passive: true }); addEventListener('resize', () => { if (this.open) this.to(this.page, true); });
-    addEventListener('keydown', e => { if (!this.open || !$('ask').hidden || !$('migrate').hidden) return; if (e.key === 'Escape') { e.preventDefault(); this.hide(); } else if (e.key === 'ArrowRight') { e.preventDefault(); this.to(this.page + 1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); this.to(this.page - 1); } });
+    addEventListener('keydown', e => { if (!(this.open || this.brief) || !$('ask').hidden || !$('migrate').hidden) return; if (e.key === 'Escape') { e.preventDefault(); this.shut(); } else if (this.brief) return; else if (e.key === 'ArrowRight') { e.preventDefault(); this.to(this.page + 1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); this.to(this.page - 1); } });
   }
-  mark(i) { i = Math.max(0, Math.min(this.pages.length - 1, i)); this.page = i; this.dots.forEach((d, j) => d.classList.toggle('on', i === j)); $('gprev').disabled = i === 0; $('gnext').textContent = i === this.pages.length - 1 ? '知道了' : '下一頁'; this.pages.forEach((p, j) => p.setAttribute('aria-hidden', j !== i)); }
+  /** 玩家自己關掉。擋住 0.35 秒，連點兩下的第二下才不會按到底下的按鈕或搖桿 */
+  shut() { const b = this.brief; if (!b && !this.open) return; this.hide(); this.end(); const s = $('shield'); s.hidden = false; clearTimeout(this.st); this.st = setTimeout(() => s.hidden = true, 350); if (b) this.onSkip(); }
+  mark(i) { i = Math.max(0, Math.min(this.pages.length - 1, i)); this.page = i; $('gnow').textContent = this.pages[i].getAttribute('aria-label'); this.dots.forEach((d, j) => d.classList.toggle('on', i === j)); $('gprev').disabled = i === 0; $('gnext').textContent = i === this.pages.length - 1 ? '知道了' : '下一頁'; this.pages.forEach((p, j) => p.setAttribute('aria-hidden', j !== i)); }
   to(i, now) { i = Math.max(0, Math.min(this.pages.length - 1, i)); this.track.scrollTo({ left: i * this.track.clientWidth, behavior: now ? 'instant' : 'smooth' }); if (now) this.mark(i); }
   /** 等待室的玩法頁。開著時後面的等待室不能按，也不會被 Tab 選到 */
-  show() { if (this.open) return; this.open = true; this.back = document.activeElement; $('guide').hidden = false; $('lobby').inert = true; this.to(0, true); $('gclose').focus({ preventScroll: true }); }
-  hide() { if (!this.open) return; this.open = false; $('guide').hidden = true; $('lobby').inert = false; if (this.back?.isConnected && this.back !== document.body) this.back.focus?.({ preventScroll: true }); this.back = null; }
+  show() { if (this.open) return; this.open = true; this.at = performance.now(); document.body.classList.add('teach'); this.back = document.activeElement; $('guide').hidden = false; $('lobby').inert = true; this.to(0, true); $('gclose').focus({ preventScroll: true }); }
+  hide() { if (!this.open) return; this.open = false; document.body.classList.remove('teach'); $('guide').hidden = true; $('lobby').inert = false; if (this.back?.isConnected && this.back !== document.body) this.back.focus?.({ preventScroll: true }); this.back = null; }
   /** 開著也看得到現在幾個人、在等誰 */
   status(t) { if ($('gstat').textContent !== t) $('gstat').textContent = t; }
   /** 電腦模式開場：只放這一局角色的重點 */
   start(role) {
-    this.hide(); this.brief = true; this.n = null; const nian = role === 'nian'; $('btitle').textContent = nian ? '你是年獸' : '你是一般人'; $('bgoal').textContent = nian ? `撐過 ${GAME.time} 秒，不要被炸倒` : `${GAME.time} 秒內炸倒年獸`; $('bgift').replaceChildren(pic(PIC.gift), el('span', '', '碰到紅包有神奇效果！'));
+    this.hide(); this.brief = true; this.at = performance.now(); document.body.classList.add('teach'); this.n = null; const nian = role === 'nian'; $('btitle').textContent = nian ? '你是年獸' : '你是一般人'; $('bgoal').textContent = nian ? `撐過 ${GAME.time} 秒，不要被炸倒` : `${GAME.time} 秒內炸倒年獸`; $('bgift').replaceChildren(pic(PIC.gift), el('span', '', '碰到紅包有神奇效果！'));
     $('bpad').className = 'bpad ' + role; $('bpad').replaceChildren(...skills(role, 1)); $('brief').hidden = false;
   }
   /** 3、2、1；數字變了才回傳 true */
   count(n) { if (n === this.n) return false; this.n = n; const e = $('bcount'); e.textContent = n; e.classList.remove('pop'); void e.offsetWidth; e.classList.add('pop'); return true; }
-  end() { if (!this.brief) return; this.brief = false; $('brief').hidden = true; }
+  end() { if (!this.brief) return; this.brief = false; document.body.classList.remove('teach'); $('brief').hidden = true; }
 }

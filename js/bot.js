@@ -32,6 +32,7 @@ function look(s, a, m, E) {
     const key = w.shape + w.x.toFixed(1) + ',' + w.z.toFixed(1), old = m.warns.get(key), behind = Math.abs(wrap(Math.atan2(w.x - a.x, w.z - a.z) - a.yaw)) > 1.9;   // 背後的東西鏡頭照不到，比較晚發現
     now.set(key, old ? Object.assign(old, { w }) : { w, at: m.t + rnd(...E.react) + (behind ? E.behind : 0), miss: chance(E.miss + (a.role === 'nian' ? m.crowd * BOT.nian.crowdMiss + (w.shape === 'circle' ? BOT.nian.blind : 0) : 0)), dash: chance(BOT.human.dashOut), puff: chance(BOT.nian.puffOne) });
   }
+  const lie = m.lie ||= new Map(); for (const f of m.views[0].foes) if (!FAR[f.act]) lie.delete(f.id); else if (!lie.has(f.id)) lie.set(f.id, m.t);   // 看到誰被打飛，就記得他躺多久了
   m.warns = now; let l = [...now.values()].filter(q => !q.miss && q.at <= m.t);
   if (l.length > E.focus) { const far = q => hyp(q.w.x - a.x, q.w.z - a.z) - (inWarn(q.w, a.x, a.z, .4) ? 20 : 0); l = l.sort((p, q) => far(p) - far(q)).slice(0, E.focus); }   // 注意力有限：同時只顧得了幾個，人多圍攻就會漏掉
   return { foes: m.views[0].foes, warns: l };
@@ -63,6 +64,7 @@ export function botThink(sim, id, mem) {
 function decide(sim, s, a, m) {
   m.crowd = crowd(s); const P = a.role === 'nian' ? BOT.nian : BOT.human, v = look(s, a, m, P.see || BOT), busy = a.act !== 'idle' && a.act !== 'run';
   for (let i = 0; i < 3; i++) { if (a.cd[i] > 0) m.cool[i] = true; else if (m.cool[i]) { m.cool[i] = false; m.ready[i] = m.t + rnd(...P.wait[i]); } }   // 冷卻好了也不會馬上按
+  if (s.rage > 0) { m.rest = 0; for (let i = 0; i < 3; i++) m.ready[i] = Math.min(m.ready[i], m.t); }   // 狂暴模式（全場都看得到）：能放就放
   if ((m.mood -= BOT.think) <= 0) { m.mood = rnd(.8, 2.4); if (chance(.55)) m.side = -m.side; m.wob = rnd(-.35, .35); m.pref = rnd(...BOT.human.keep); m.greedy = chance(BOT.human.greedy); m.lazy = chance(P.lazy); m.gift = chance(P.gift); m.pace = rnd(...BOT.nian.pace); }
   // 想走卻一直在原地（推牆或左右猶豫）：換個方向走一下
   if (busy || m.sp < .3 || hyp(a.x - m.x, a.z - m.z) > .3) { m.x = a.x; m.z = a.z; m.still = m.t; } if (m.t - m.still > .6) { m.still = m.t; m.free = m.t + .7; m.esc = rnd(-Math.PI, Math.PI); m.around = 0; }
@@ -93,11 +95,11 @@ function human(sim, s, a, m, v, busy) {
   if (a.cd[0] <= 0 && (hot.some(q => q.dash) || (d - near * H.brace < H.panic && t.act !== 'stun' && can(0) && chance(.35)))) { if (sim.skill(a.id, 0, m.go)) { m.dir = m.go; return; } }
   if (hot.length || t.act === 'puff') return; const slip = () => chance(H.slip) ? H.slipBy : 1;
   const slow = hyp(t.vx, t.vz) < 1.5 || t.act === 'charge_warn' || t.act === 'butt' || t.act === 'stun';
-  if (can(2) && d > H.rocket[0] && d < H.rocket[1] && chance(slow ? .5 : .16) && clear(a, t, .3)) {
+  if (can(2) && d > H.rocket[0] && d < H.rocket[1] && chance(s.rage > 0 ? BOT.rage.rocket : slow ? .5 : .16) && clear(a, t, .3)) {
     const T = HUMAN.rocket.warn + d / HUMAN.rocket.speed, k = t.act === 'charge' || t.act === 'stun' ? 0 : rnd(...H.lead), px = t.x + t.vx * T * k, pz = t.z + t.vz * T * k; if (sim.skill(a.id, 2, Math.atan2(px - a.x, pz - a.z) + bell(H.miss * slip()))) return;
   }
   let air = 0; for (const q of s.shots) if (q.kind === 'cracker' && !q.reflected) air++;   // 天上已經有同伴的鞭炮（看得到）就先等等，不要一起浪費
-  if (can(1) && d > 2.5 && chance((slow ? H.punish : H.wild) / (1 + air * H.turns))) {   // 飛 1.2 秒才落地，所以丟在年獸要跑到的地方；牠追到人就會停，不會抓超過自己
+  if (can(1) && d > 2.5 && chance(s.rage > 0 ? BOT.rage.throw : (slow ? H.punish : H.wild) / (1 + air * H.turns))) {   // 飛 1.2 秒才落地，所以丟在年獸要跑到的地方；牠追到人就會停，不會抓超過自己
     const v = hyp(t.vx, t.vz), l = t.act === 'charge' || t.act === 'stun' ? 0 : Math.min(v * HUMAN.throw.fly * rnd(...H.throwLead), d * .8), k = v > .5 ? l / v : 0, off = H.throwMiss * slip(); sim.skill(a.id, 1, aim, { x: t.x + t.vx * k + bell(off), z: t.z + t.vz * k + bell(off) });
   }
 }
@@ -107,18 +109,18 @@ function nian(sim, s, a, m, v, busy) {
   const N = BOT.nian, pad = w => w.shape === 'circle' ? .3 : .75; let t = null, top = 1e9;
   // 追誰：近的、還站著的、沒有別隻年獸在追的；剛鎖定的人比較不會換
   for (const f of v.foes) {
-    let e = hyp(f.x - a.x, f.z - a.z) + (FAR[f.act] ? 7 : 0) - (f.id === m.tgt ? 2 : 0); for (const b of s.actors) if (b !== a && b.role === 'nian' && b.act !== 'dead' && hyp(b.x - f.x, b.z - f.z) < 3.5) e += 4;
+    let e = hyp(f.x - a.x, f.z - a.z) + (FAR[f.act] ? (HUMAN.up - (m.t - (m.lie.get(f.id) ?? m.t)) < BOT.lie.soon ? BOT.lie.near : BOT.lie.far) : 0) - (f.id === m.tgt ? 2 : 0); for (const b of s.actors) if (b !== a && b.role === 'nian' && b.act !== 'dead' && hyp(b.x - f.x, b.z - f.z) < 3.5) e += 4;
     if (e < top) { top = e; t = f; }
   }
   m.tgt = t.id; const d = hyp(t.x - a.x, t.z - a.z), up = !FAR[t.act], aim = Math.atan2(t.x - a.x, t.z - a.z), can = i => !busy && a.cd[i] <= 0 && m.t >= m.ready[i], hot = v.warns.filter(q => inWarn(q.w, a.x, a.z, pad(q.w)));
   const k = Math.min(.5, d / 9), lx = t.x + t.vx * k * (up ? 1 : 0), lz = t.z + t.vz * k * (up ? 1 : 0);
-  const size = scaleOf(a), g = giftFor(s, a, m, N.giftFar, o => hyp(o.x - a.x, o.z - a.z) < d + 2);   // 紅包順路才撿，不會丟下眼前的人跑很遠
+  const size = scaleOf(a), g = giftFor(s, a, m, N.giftFar, o => !up || hyp(o.x - a.x, o.z - a.z) < d + 2);   // 紅包順路才撿，不會丟下眼前的人跑很遠；大家都躺著就趁機去撿
   m.go = g ? steer(a, m, Math.atan2(g.x - a.x, g.z - a.z), v.warns, NIAN.r, pad) : steer(a, m, Math.atan2(lx - a.x, lz - a.z) + (d > 3 ? m.wob : 0), v.warns, NIAN.r, pad); m.sp = !up && d < 2.6 && !g ? 0 : hot.length ? 1 : m.lazy ? N.pace[0] : m.pace; if (m.t < m.rest && !hot.length) m.sp = 0; if (busy) return;   // 攻擊完會喘口氣，這是一般人的機會
   // 變澎：一次好幾發要中，或偶爾單發也擋
   const soon = hot.filter(q => q.w.shape !== 'circle' || q.w.dur - q.w.t < BOT.nian.soon); if (a.cd[2] <= 0 && (soon.length >= 2 ? chance(N.puffMany) : soon.some(q => q.puff))) { if (sim.skill(a.id, 2, m.dir)) return; }
   if (!up || m.t < m.rest) return; const late = m.t >= m.ready[1];
   if (d < N.buttFar + (size - 1) * NIAN.butt.r * .7 && late && chance(N.butt)) { m.ready[1] = m.t + NIAN.butt.total + rnd(...N.wait[1]); if (sim.skill(a.id, 1, aim + bell(.5))) return; }
-  if (can(0) && d > N.charge[0] && d < N.charge[1] && chance(.3) && clear(a, t, NIAN.r)) {
+  if (can(0) && d > N.charge[0] && d < N.charge[1] && chance(s.rage > 0 ? BOT.rage.charge : .3) && clear(a, t, NIAN.r)) {
     const T = NIAN.charge.warn + d / (NIAN.charge.dist / NIAN.charge.time), q = rnd(...N.lead); sim.skill(a.id, 0, Math.atan2(t.x + t.vx * T * q - a.x, t.z + t.vz * T * q - a.z) + bell(N.miss));
   }
 }

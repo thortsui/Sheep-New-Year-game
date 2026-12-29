@@ -5,9 +5,9 @@ import { NET } from './config.js';
 export class NetError extends Error { constructor(code, msg) { super(msg || WHY[code] || code); this.code = code; } }
 /** 給玩家看的說明；NetError.code、error／end 事件的原因都查這裡。一律用 textContent 顯示 */
 export const WHY = {
-  full: '房間已經滿了（最多 30 人）', version: '遊戲版本不同，請兩邊都重新整理網頁', nobody: '找不到這個房號，請確認號碼，或請房主重新開房',
-  unreachable: '找到房間，但兩邊的網路連不起來。請連同一個 Wi-Fi，或都改用另一種網路再試', signal: '連不上媒合服務，請稍後再試', lib: '連線程式載入失敗，請重新整理',
-  unsupported: '這個瀏覽器不支援連線功能', code: '房號是 6 位數字', timeout: '一直連不回房間，請重新加入', kicked: '房主請你離開了房間', left: '已離開房間', busy: '現在加入的人太多，請再試一次',
+  full: '房間已經滿了（最多 30 人）', version: '遊戲版本不同，請兩邊都重新整理網頁', nobody: '找不到這個房號。請確認號碼，並請房主打開遊戲畫面，不要切到別的 App',
+  unreachable: '連不到房主。請房主打開遊戲畫面，不要切到別的 App；還是不行就連同一個 Wi-Fi 再試', signal: '連不上媒合服務，請稍後再試', lib: '連線程式載入失敗，請重新整理',
+  unsupported: '這個瀏覽器不支援連線功能', code: '房號是 6 位數字', timeout: '一直連不回房間，請重新加入', kicked: '房主請你離開了房間', idle: '你沒有按「再玩一局」，已經離開配對', mfull: '這一間剛好滿了', mbusy: '這一間已經開始了', left: '已離開房間', busy: '現在加入的人太多，請再試一次',
   few: '至少要 2 個人才能開始', volunteer: '自願當年獸的人不夠，請再找人自願，或改用隨機、指定', pick: '請先指定誰當年獸，並至少留 1 個一般人', host: '只有房主可以這樣做',
 };
 export const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -67,7 +67,7 @@ export function peerTransport(o = {}) {
       } };
     /** 在媒合服務登記一個 id，斷線自動重登。舊登記還沒清掉時伺服器不會回 OPEN，所以 4 秒沒消息就斷開再來 */
     function reg(id, token, allow = () => true) {
-      let peer, dead = false, tries = 0, dog = 0, retry = 0, up, fail; const r = { ready: new Promise((a, b) => { up = a; fail = b; }), online: false, get peer() { return peer; }, wake() { if (dead) return; tries = 0; if (peer.destroyed) return make(); if (!peer.disconnected) peer.disconnect(); again(0); }, close() { dead = true; r.online = false; all.delete(r); clearTimeout(dog); clearTimeout(retry); peer && peer.destroy(); } }; r.ready.catch(() => { }); all.add(r);
+      let peer, dead = false, tries = 0, dog = 0, retry = 0, up, fail; const r = { ready: new Promise((a, b) => { up = a; fail = b; }), online: false, get peer() { return peer; }, /** 讓出這個 id，但經由它連進來的人不斷線（destroy 會全斷） */ release() { dead = true; r.online = false; clearTimeout(dog); clearTimeout(retry); if (!peer.destroyed && !peer.disconnected) peer.disconnect(); }, wake() { if (dead) return; tries = 0; if (peer.destroyed) return make(); if (!peer.disconnected) peer.disconnect(); again(0); }, close() { dead = true; r.online = false; all.delete(r); clearTimeout(dog); clearTimeout(retry); peer && peer.destroy(); } }; r.ready.catch(() => { }); all.add(r);
       const quit = c => { if (fail) { const f = fail; up = fail = null; f(new NetError(c)); r.close(); } }, guard = () => { clearTimeout(dog); dog = setTimeout(() => { if (dead || peer.open) return; if (fail && ++tries > 5) return quit('signal'); if (!peer.destroyed && !peer.disconnected) peer.disconnect(); again(300); }, 4000); };
       const again = ms => { clearTimeout(retry); retry = setTimeout(() => { if (dead || !allow()) return; if (peer.destroyed) return make(); if (peer.disconnected) try { peer.reconnect(); } catch { } guard(); }, ms); };
       const make = () => { const p = peer = new Peer(id, token ? { ...opt, token } : opt); guard();

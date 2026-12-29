@@ -25,7 +25,7 @@ export class View {
   async load(on) { await loadAll(on); this.map = buildMap(); this.scene.add(this.map); this.fx = new Fx(this.scene); this.fire = new SkyFire(this.scene); this.gifts = new Gifts(this.scene); const m = (navigator.deviceMemory || 4), c = navigator.hardwareConcurrency || 4; this.setLevel(m <= 2 || c <= 4 ? 1 : 2); this.resize(); this.r.compile(this.scene, this.cam); }
   setLevel(i) { i = clamp(i, 0, 3); this.level = i; const L = LEVELS[i], sh = !!L.shadow; if (this.sun.castShadow !== sh) this.sun.castShadow = sh; setDetail(L.detail); if (this.fx) this.fx.low = i < 1; for (const a of this.actors.values()) this.detailOf(a); this.resize(); }
   detailOf(a) { if (a.wool) { const v = LEVELS[this.level].detail ? a.wool.nmap : null; if (a.wool.normalMap !== v) { a.wool.normalMap = v; a.wool.needsUpdate = true; } } }
-  resize() { const w = innerWidth, h = innerHeight; this.r.setPixelRatio(min(devicePixelRatio || 1, LEVELS[this.level].dpr)); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.tall = h > w; this.cam.fov = this.tall ? 68 : 54; this.cam.updateProjectionMatrix(); this.offset(); }
+  resize() { const w = this.w = innerWidth, h = this.h = innerHeight; this.r.setPixelRatio(min(devicePixelRatio || 1, LEVELS[this.level].dpr)); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.tall = h > w; this.cam.fov = this.tall ? 68 : 54; this.cam.updateProjectionMatrix(); this.offset(); }
   /** 結算時把主角移到面板以外的空白處（x、y 是要不要移） */
   shift(x, y) { this.sh = [x, y]; this.offset(); }
   offset() { const w = innerWidth, h = innerHeight, [x, y] = this.sh || [0, 0]; if (x || y) this.cam.setViewOffset(w, h, this.tall ? 0 : x * w * .2, this.tall ? y * h * .2 : 0, w, h); else this.cam.clearViewOffset(); }
@@ -65,11 +65,11 @@ export class View {
   }
   /** 一般人的鏡頭：在自己背後，一直對準年獸。水平方向只由 camYaw 決定，不再另外延遲，搖桿和拖曳方向才會和畫面一致 */
   track(dt, o) {
-    const a = o.a, p = o.group.position, snap = this.snap, n = this.target(dt, p), ease = r => snap ? 1 : 1 - Math.exp(-r * dt), to = (k, v, r) => this[k] = snap ? v : this[k] + (v - this[k]) * ease(r), fly = a.act === 'fly', dx = n ? n.group.position.x - p.x : 0, dz = n ? n.group.position.z - p.z : 0, d = hypot(dx, dz), want = n ? atan2(dx, dz) : snap ? a.yaw : this.camYaw, near = 1 - step(1.2, 3.4, d);
-    // 像彈簧一樣轉過去：速度連續、有上限。貼得很近時方向變化太快，轉慢一點；剛換目標和被打飛時也慢一點。lead 補上繞圈時的落後，推左右才不會越繞越遠
+    const a = o.a, p = o.group.position, snap = this.snap, n = this.target(dt, p), ease = r => snap ? 1 : 1 - Math.exp(-r * dt), to = (k, v, r) => this[k] = snap ? v : this[k] + (v - this[k]) * ease(r), fly = a.act === 'fly', lie = fly || a.act === 'down', dx = n ? n.group.position.x - p.x : 0, dz = n ? n.group.position.z - p.z : 0, d = hypot(dx, dz), want = n ? atan2(dx, dz) : snap ? a.yaw : this.camYaw, near = 1 - step(1.2, 3.4, d);
+    // 像彈簧一樣轉過去：速度連續、有上限。貼得很近時方向變化太快，轉慢一點；剛換目標、被打飛和躺著時也慢一點（躺 3 秒，年獸常從旁邊跑過去）。lead 補上繞圈時的落後，推左右才不會越繞越遠
     if (snap) { this.camYaw = this.was = want; this.turn = this.lead = 0; } else {
       this.lead += (clamp(wrap(want - this.was) / max(dt, .001), -2.5, 2.5) * (1 - near) * (1 - this.soft) - this.lead) * ease(5); this.was = want; let e = wrap(want + this.lead * .13 - this.camYaw); if (abs(e) > 2.6 && e * this.turn < 0 && abs(this.turn) > .3) e += Math.sign(this.turn) * 2 * PI;   // 正好在背後時選定一邊轉
-      const T = .13 + near * .4 + this.soft * .25 + (fly ? .25 : 0), top = 4 - near * 2.4 - (fly ? 1.2 : 0), w = 2 / T, x = w * dt, k = 1 / (1 + x + .48 * x * x + .235 * x * x * x); e = clamp(e, -top * T, top * T); const g = (this.turn - w * e) * dt; this.turn = (this.turn - w * g) * k; this.camYaw = wrap(this.camYaw + e + (g - e) * k);
+      const T = .13 + near * .4 + this.soft * .25 + (lie ? .25 : 0), top = 4 - near * 2.4 - (lie ? 1.2 : 0), w = 2 / T, x = w * dt, k = 1 / (1 + x + .48 * x * x + .235 * x * x * x); e = clamp(e, -top * T, top * T); const g = (this.turn - w * e) * dt; this.turn = (this.turn - w * g) * k; this.camYaw = wrap(this.camYaw + e + (g - e) * k);
     }
     const sx = sin(this.camYaw), cz = cos(this.camYaw), lim = ARENA.half - .15, far = fly && hypot(a.vx, a.vz) > 12, al = to('ahead', max(0, dx * sx + dz * cz), 7);
     // 年獸在附近變澎、自己飛很遠時退後抬高
@@ -78,10 +78,10 @@ export class View {
     // 靠牆：稍微縮短，再退到牆外並藏起那面房屋；太短的話會變成俯視，遠處的年獸和自己就放不進同一個畫面
     let t = 1; if (bx > 0) t = min(t, (lim - ax) / bx); if (bx < 0) t = min(t, (-lim - ax) / bx); if (bz > 0) t = min(t, (lim - az) / bz); if (bz < 0) t = min(t, (-lim - az) / bz); const k = to('dist', clamp(t, .88, 1), t < this.dist ? 9 : 4), x = ax + bx * k, z = az + bz * k;
     const y = 3.5 * (this.tall ? 1.22 : 1) + to('close', near, 5) * 1.2 + fat * 1.8 + air * 1.4 + this.over(q, bx * k, bz * k, dt) + to('peek', n && this.block(p, dx, dz) ? 1 : 0, 3);
-    // 沿著院牆走時往院內讓，避開屋簷
-    const mx = ARENA.half - 1.2 * max(0, 1 - abs(sx) * 1.6), mz = ARENA.half - 1.2 * max(0, 1 - abs(cz) * 1.6); this.v.set((clamp(x, -mx, mx) - x) * (1 - step(.3, .62, abs(sx))), 0, (clamp(z, -mz, mz) - z) * (1 - step(.3, .62, abs(cz)))); if (snap) this.side.copy(this.v); else this.side.lerp(this.v, ease(6)); this.camPos.set(x + this.side.x, y, z + this.side.z);
+    // 沿著院牆走時往院內讓，避開屋簷；直式畫面窄，讓太多自己會跑出畫面
+    const inn = this.tall ? 1 : 1.2, mx = ARENA.half - inn * max(0, 1 - abs(sx) * 1.6), mz = ARENA.half - inn * max(0, 1 - abs(cz) * 1.6); this.v.set((clamp(x, -mx, mx) - x) * (1 - step(.3, .62, abs(sx))), 0, (clamp(z, -mz, mz) - z) * (1 - step(.3, .62, abs(cz)))); if (snap) this.side.copy(this.v); else this.side.lerp(this.v, ease(6)); this.camPos.set(x + this.side.x, y, z + this.side.z);
     // 上下角度：年獸在畫面中間偏上（避開上方的時間和血量），自己在下方
-    const L = D * k, hi = atan2(y - 1.3 - fat, L + al), lo = atan2(y - .9 - q.y * .8, L), tilt = to('tilt', max(hi + (lo - hi) * (this.tall ? .4 : .28), lo - .25), 10), f = clamp(al * .5, 1.5, 7); this.look.set(q.x + sx * f, y - Math.tan(tilt) * (L + f), q.z + cz * f); this.snap = false; this.apply();
+    const L = D * k, hi = atan2(y - 1.3 - fat, L + al), lo = atan2(y - .9 - q.y * .8, L), tilt = to('tilt', max(hi + (lo - hi) * (this.tall ? .4 : .28), lo - .25), 10), f = clamp(al * .5, 1.5, 7); this.look.set(q.x + sx * f + this.side.x * .75, y - Math.tan(tilt) * (L + f), q.z + cz * f + this.side.z * .75); this.snap = false; this.apply();   // 對準的點跟著橫移：只移鏡頭的話，在牆邊轉身時畫面會比轉速上限多轉三成
   }
   /** 年獸滑螢幕轉視角：只轉左右 */
   spin(px) { this.camYaw = wrap(this.camYaw - px * LOOK.turn); }
@@ -115,6 +115,6 @@ export class View {
     const a = mode === 'menu' ? sin(this.orbit * 1.5) * .5 : this.orbit, L = ARENA.half - .2; this.v.set(clamp(cx + sin(a) * r, -L, L), h, clamp(cz + cos(a) * r, -L, L)); const k = this.snap ? 1 : 1 - Math.exp(-3.5 * dt); this.camPos.lerp(this.v, k); this.look.lerp(this.v.set(cx, ly, cz), k); this.snap = false; this.apply();
   }
   render() { this.r.info.reset(); this.r.render(this.scene, this.cam); }
-  /** 世界座標 → 螢幕像素；在鏡頭後面回傳 null */
-  project(x, y, z) { this.v.set(x, y, z).project(this.cam); return this.v.z > 1 ? null : [(this.v.x * .5 + .5) * innerWidth, (-this.v.y * .5 + .5) * innerHeight]; }
+  /** 世界座標 → 螢幕像素；在鏡頭後面回傳 null。寬高用 resize 記下的，每格對 30 個名牌讀 innerWidth 會逼瀏覽器重排版面 */
+  project(x, y, z) { this.v.set(x, y, z).project(this.cam); return this.v.z > 1 ? null : [(this.v.x * .5 + .5) * this.w, (-this.v.y * .5 + .5) * this.h]; }
 }

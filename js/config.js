@@ -1,7 +1,7 @@
 // 所有可調的數值都在這裡。距離公尺、時間秒（NET 是毫秒）。
 // 【定】＝使用者決定，不可自行更改；其餘是建議值，可以調。規則說明見 docs/遊戲規格.md
 
-export const VERSION = '8';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
+export const VERSION = '9';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
 
 /** 場地：以原點為中心的正方形，角色中心可走 ±half。blocks 是障礙物（擋人、擋衝撞、擋沖天炮）；h 是畫面用的參考高度 */
 export const ARENA = {
@@ -33,13 +33,14 @@ export const HUMAN = {
   dash: { dist: 4, time: 0.25 },
   throw: { time: 0.35, fly: 1.2, r: 1.8, high: 2.6, hand: 1.3, max: 12 },    // time 是丟的動作（可以邊走），fly【定】，high 是拋物線最高點，max 是拖曳瞄準最遠丟幾公尺（輕點瞄年獸不限）
   rocket: { warn: 0.5, time: 0.25, range: 16, speed: 22, y: 1.0, r: 0.3, boom: 1.2, width: 0.9 },
-  down: 1.2, safe: 1.0,   // 倒地、起身後不會再被擊退的時間
+  up: 3,             // 【定】從被打到開始算，幾秒後才能動（飛行加倒地；飛得久就躺得短，每一種打法都一樣）
+  safe: 1.0,         // 起身後不會再被擊退的時間
 };
 
 export const NIAN = {
   r: 0.8, speed: HUMAN.speed * 1.5,   // 【定】一般人的 1.5 倍
   cd: [5, 0, 10],    // 【定】衝撞、頂、變澎
-  charge: { warn: .55, dist: 9, time: 0.5, width: 2.2 },
+  charge: { warn: .55, dist: 9, time: 0.5, width: 2.2, guard: true },   // 【定】guard：衝出去的這 0.5 秒炸不到（準備時照樣會扣血）
   butt: { total: .32, r: 2.4, angle: Math.PI },  // 【定】沒有前搖，按下立刻判定；total 是打完後收招的時間（不能走路、不能用技能），縮小時減半。【定】angle 是總張角：正前方 180 度（左右各 90 度）
   puff: { time: 1.5, r: 2, h: 3.4, push: [.1, 1.2], move: 0.55, back: { fly: .9, high: 2 } },   // r、h 是反彈的範圍與高度，push 是第幾秒到第幾秒會把 r 內的人彈開（脹開到漏氣前），move 是期間移動速度倍率，back 是彈回去的鞭炮
   safe: 0.6,         // 被炸到後的無敵時間
@@ -54,11 +55,12 @@ export const NIAN = {
 export const GIFT = {
   every: 5, rush: 10, rushEvery: 1,   // 每幾秒掉一個；最後 rush 秒改成每 rushEvery 秒一個
   fall: 1.2, r: .6,                   // 從空中落地幾秒（落地前碰不到）；紅包的半徑，加上角色半徑就是觸碰距離
-  time: { cool: 10, big: 5, small: 10, triple: 10, huge: 10, reset: 1, refresh: 1 },   // 效果秒數；reset、refresh 立刻生效，1 秒只是給畫面顯示
+  time: { cool: 10, big: 5, small: 10, triple: 10, huge: 10, reset: 1, refresh: 1, rage: 5 },   // 效果秒數；reset、refresh 立刻生效，1 秒只是給畫面顯示；【定】rage（狂暴模式）是全場一起 5 秒沒有冷卻
+  bigHits: 2,                         // 【定】變大時被炸幾下才扣 1 滴；【建議】效果結束就重新算
   big: NIAN.puff.r / NIAN.r, small: .5,   // 體型倍率：變大＝變澎的大小
   fast: 2,                            // 縮小時移動和攻擊動作的速度倍率
   cool: .5, huge: 2, spread: Math.PI / 6,   // 冷卻倍率、大顆砲倍率（半徑）、三連發左右各偏幾度
-  kinds: { nian: ['cool', 'reset', 'big', 'small'], human: ['refresh', 'triple', 'huge'] },
+  kinds: { nian: ['cool', 'reset', 'big', 'small', 'rage'], human: ['refresh', 'triple', 'huge', 'rage'] },
 };
 
 /** 擊退：水平距離、滯空時間（決定高度） */
@@ -78,6 +80,8 @@ export const BOT = {
   react: [.15, .36], behind: .2, miss: .14,   // 看到預警後的反應時間、背後的再慢多少、完全沒注意到的機率
   focus: 2,                // 同時最多顧得了幾個預警
   turn: 11,                // 轉身速度（弧度／秒）
+  rage: { throw: .4, rocket: .5, charge: .5 },   // 狂暴模式時每次考慮丟鞭炮、射沖天炮、衝撞的機率；冷卻好了也不再等，年獸不喘氣
+  lie: { far: 7, soon: 1.5, near: 3 },            // 年獸挑目標時，躺著的人當成遠幾公尺；看他躺了多久，剩 soon 秒內要起身就只算遠 near
   human: {
     see: { lag: [.3, .5], react: [.3, .65], behind: .35, miss: .32, focus: 2 },   // 一般人自己的眼力，意思和上面同名的一樣（上面那組給年獸用）。年獸血量變少後調弱成普通玩家：反應慢、常漏看
     slip: .2, slipBy: 3,   // 出手時手滑的機率、手滑時誤差變成幾倍
@@ -109,7 +113,7 @@ export const NET = {
   hold: 10000, choose: 5000,   // 【定】換房主：總共 10 秒，第 5 秒公布人選
   giveUp: 60000,     // 換房主最久等多久
   hidden: 2500,      // 房主切到背景多久就主動交棒
-  dial: 9000, candDial: 3500, hello: 6000, pending: 40,   // pending 是同時等報到的連線數，要大於 maxPlayers，換房主時大家會一起連過來
+  dial: 9000, redial: 3500, candDial: 3500, hello: 6000, pending: 40,   // pending 是同時等報到的連線數，要大於 maxPlayers，換房主時大家會一起連過來
   guest: { msg: 2048, cast: 32, rate: 20, burst: 50, castRate: 35, castBurst: 70, strikes: 20, flood: 200 }, // 訪客資料上限
 };
 
@@ -119,3 +123,15 @@ export const suggestNian = n => Math.max(1, Math.min(GAME.maxNian, Math.ceil(n /
 export const nianHp = (humans, nians) => Math.max(NIAN.hpMin, Math.ceil(humans * NIAN.hpPer / Math.max(1, nians)));
 /** 年獸冷卻倍率 */
 export const coolScale = humans => Math.max(NIAN.cool.min, 1 - NIAN.cool.step * Math.max(0, humans - NIAN.cool.from));
+
+/** 自由配對（js/match.js） */
+export const MATCH = {
+  prefix: NET.prefix + 'm', slots: 8,   // 公開槽位的名稱：字首＋版本＋號碼。同時在「等人」的房間最多這麼多，開局就讓出來
+  need: 6,             // 【定】滿幾個真人自動開始，不補電腦
+  count: 5000,         // 滿了之後倒數多久
+  slow: 30000,         // 等多久提示可以改玩別的
+  again: 30000,        // 打完多久沒按「再玩一局」就請出去
+  hold: 4000, choose: 2000, lost: 4000,   // 等人時換房主、斷線保留都比遊戲中短
+  dial: 5000, claim: 6000, stale: 20000,  // 連線、登記的時限；沒回應的槽多久內不再試
+  tend: [5000, 20000], verify: 45000,     // 往前面的槽合併、確認槽位的間隔
+};

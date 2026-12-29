@@ -16,10 +16,10 @@
 
 <div id="hud" hidden>
   <div id="zone"><div id="stick"><i id="knob"></i></div></div><div id="look" hidden></div>
-  <div class="top"><div id="timer"><b>60</b></div><div id="foes"></div><div id="dizzy" hidden><b>暈眩中</b><i></i></div><div id="buff" hidden><b></b><span></span><i></i></div></div>
+  <div class="top"><div id="timer"><b>60</b></div><div id="foes"></div><div id="dizzy" hidden><b>暈眩中</b><i></i></div><div id="buff" hidden><b></b><span></span><i></i></div><div id="role"></div></div>
   <div id="skills"></div>
   <div id="aimpad" hidden><i></i></div><div id="acancel" hidden>取消</div>
-  <div id="flash"></div><div id="say" role="status"></div><div id="count"></div><div id="role"></div>
+  <div id="flash"></div><div id="say" role="status"></div><div id="count"></div>
 </div>
 
 <main id="home" class="screen" hidden>
@@ -27,11 +27,11 @@
   <form id="hform" class="card" autocomplete="off">
     <label for="name">你的名字</label>
     <input id="name" maxlength="16" placeholder="可不填，會自動取名" enterkeyhint="done" spellcheck="false">
-    <div id="hnew"><div class="row two"><button type="button" id="bhost" class="big">開房間</button><button type="button" id="bsolo" class="big pc">電腦模式</button></div>
+    <div id="hnew"><button type="button" id="bmatch" class="big go"><b>自由配對</b><span>和不認識的人湊滿 6 個就開始</span></button><div class="row two"><button type="button" id="bhost" class="big">開房間</button><button type="button" id="bsolo" class="big pc">電腦模式</button></div>
       <p class="hint">開房間和朋友連線；電腦模式一個人玩。</p>
       <div class="or"><span>或輸入房號加入</span></div>
-      <div class="row"><input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="6 位數房號" aria-label="房號"><button type="button" id="bjoin">加入</button></div></div>
-    <div id="hlink" hidden><p>要加入的房間 <b id="lcode"></b></p><button type="submit" class="big">加入房間</button><button type="button" id="bother" class="text">改成自己開房間</button></div>
+      <div class="row"><input id="code" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="6 位數房號" aria-label="房號"><button type="button" id="bjoin">加入</button></div></div>
+    <div id="hlink" hidden><p>要加入的房間 <b id="lcode"></b></p><button type="submit" class="big">加入房間</button><button type="button" id="bother" class="text">開房間或輸入別的房號</button></div>
     <p id="herr" class="err" role="alert"></p>
   </form>
 </main>
@@ -41,27 +41,38 @@
     <div id="sroles"><button type="button" data-r="nian"><b>我當年獸</b><span>撐過 60 秒</span></button><button type="button" data-r="human"><b>我當一般人</b><span>一起炸年獸</span></button><button type="button" data-r="random"><b>隨機</b><span>看運氣</span></button></div>
     <div class="opts"><h3>NPC 玩家</h3><div class="step"><button type="button" id="sminus" aria-label="減少 NPC">−</button><b id="snum"></b><button type="button" id="splus" aria-label="增加 NPC">＋</button></div>
       <h3>年獸數量</h3><div id="scounts" class="many"><button type="button" class="auto">自動</button><div class="step"><button type="button" class="less" aria-label="減少年獸">−</button><b></b><button type="button" class="more" aria-label="增加年獸">＋</button></div></div></div>
+    <div class="skinbox"><h3>你的造型</h3><div id="sskin"></div><p class="snote">不選就自動分配；年獸都是紅羊。</p></div>
     <p id="stip"></p><p id="sdev" class="dev"></p>
     <div class="row"><button type="button" id="sback" class="ghost">返回</button><button type="button" id="sstart" class="big">開始遊戲</button></div></section>
 </main>
 
 <main id="lobby" class="screen" hidden>
-  <section class="card qr"><canvas id="qr" width="10" height="10"></canvas><div class="codebox"><span>房號</span><b id="rcode"></b><button type="button" id="bcopy" class="text">複製連結</button></div></section>
-  <section class="card who"><div class="head"><h2>玩家 <b id="pn"></b></h2><div id="npc"><h3>NPC</h3><div class="step"><button type="button" id="nminus" aria-label="減少 NPC 玩家">−</button><b id="nnum"></b><button type="button" id="nplus" aria-label="增加 NPC 玩家">＋</button></div></div><button type="button" id="bvol"></button></div><ul id="plist"></ul>
+  <section class="card qr"><canvas id="qr" width="10" height="10"></canvas><div class="codebox"><span>房號</span><b id="rcode"></b><button type="button" id="bcopy" class="text">複製連結</button></div><div class="skinbox" title="不選就自動分配；年獸都是紅羊。"><h3>你的造型<b id="lsk"></b></h3><div id="lskin"></div></div></section>
+  <section class="card who"><div class="head"><h2>玩家 <b id="pn"></b></h2><div id="npc"><h3>NPC</h3><div class="step"><button type="button" id="nminus" aria-label="減少 NPC 玩家">−</button><b id="nnum"></b><button type="button" id="nplus" aria-label="增加 NPC 玩家">＋</button></div></div><p id="ldev" class="dev"></p><button type="button" id="bvol"></button></div><ul id="plist"></ul>
     <div id="pickbox"><h3>誰當年獸</h3><div id="modes" class="seg"><button type="button" data-m="volunteer">自願</button><button type="button" data-m="random">隨機</button><button type="button" data-m="manual">指定</button></div><h3>數量</h3><div id="counts" class="many"><button type="button" class="auto">自動</button><div class="step"><button type="button" class="less" aria-label="減少年獸">−</button><b></b><button type="button" class="more" aria-label="增加年獸">＋</button></div></div></div>
-    <p id="ptip"></p><p id="ldev" class="dev"></p></section>
+    <p id="ptip"></p></section>
   <footer><button type="button" id="bexit" class="ghost">離開</button><button type="button" id="bguide" class="ghost">玩法</button><button type="button" id="bstart" class="big">開始遊戲</button></footer>
+</main>
+
+<main id="match" class="screen" hidden>
+  <section class="card"><div class="mhead"><h2>自由配對</h2><button type="button" id="msafe" class="text">安全說明</button></div>
+    <div class="mbig"><p id="mnum" role="status"></p><p id="mstat"></p></div><ul id="mlist"></ul>
+    <div class="skinbox"><h3>你的造型</h3><div id="mskin"></div><p class="snote">不選就自動分配；年獸都是紅羊。</p></div>
+    <div id="mslow" hidden><p>現在人比較少，要不要先玩別的？</p><div class="row"><button type="button" id="mpc" class="big pc">電腦模式</button><button type="button" id="mroom" class="big">開房間</button></div></div></section>
+  <footer><button type="button" id="mcancel" class="ghost">取消配對</button><button type="button" id="mguide" class="ghost">玩法</button></footer>
 </main>
 
 <main id="result" hidden><section class="card"><h2 id="rtitle"></h2><p id="rsub"></p><div class="tbl"><table><thead><tr><th>名字</th><th>炸到</th><th>頂飛</th><th>羊毛</th></tr></thead><tbody id="rrows"></tbody></table></div><p id="rwait"></p><div class="row"><button type="button" id="bagain" class="big">重新開始</button><button type="button" id="bback" class="ghost">回等待室</button></div></section></main>
 
-<div id="guide" class="veil" role="dialog" aria-modal="true" aria-labelledby="gtitle" hidden><div class="card"><header><h2 id="gtitle">玩法</h2><p id="gstat" role="status"></p><button type="button" id="gclose" aria-label="關閉玩法">✕</button></header>
+<div id="guide" class="veil" role="dialog" aria-modal="true" aria-labelledby="gtitle" hidden><div class="card"><header><h2 id="gtitle"><span>玩法</span><span id="gnow"></span></h2><p id="gstat" role="status"></p><button type="button" id="gclose" class="close" aria-label="關閉玩法">✕</button></header>
   <div id="gtrack"></div><footer><button type="button" id="gprev" class="ghost">上一頁</button><div id="gdots" aria-hidden="true"></div><button type="button" id="gnext" class="big">下一頁</button></footer></div></div>
-<div id="brief" class="veil" role="dialog" aria-labelledby="btitle" aria-describedby="bgoal" hidden><div class="card"><div class="btext"><h2 id="btitle"></h2><p id="bgoal"></p><p id="bgift"></p><div id="bcount" aria-live="polite"></div></div><ul id="bpad" class="bpad"></ul></div></div>
+<div id="brief" class="veil" role="dialog" aria-labelledby="btitle" aria-describedby="bgoal" hidden><div class="card"><button type="button" id="bclose" class="close" aria-label="關閉說明">✕</button><div class="btext"><h2 id="btitle"></h2><p id="bgoal"></p><p id="bgift"></p><div id="bcount" aria-live="polite"></div></div><ul id="bpad" class="bpad"></ul></div></div>
 <div id="migrate" class="veil" hidden><div class="card"><h2 id="mhead">房主離開，正在選擇新的房主</h2><div class="ring"><b id="mleft">10</b></div><p id="mtext"></p></div></div>
 <div id="busy" class="veil" hidden><div class="card"><h2 id="btext">載入中</h2><div class="bar"><i id="bbar"></i></div><button type="button" id="bcancel" class="text" hidden>取消</button></div></div>
+<div id="consent" class="veil" role="dialog" aria-modal="true" aria-labelledby="cotitle" hidden><div class="card"><h2 id="cotitle">自由配對前先看一下</h2><ul><li>你會和<b>不認識的人</b>一起玩。</li><li>別人看不到你取的名字，只會看到「玩家1」這種代號。</li><li>大家的裝置會直接互連，懂技術的人可能看得到你的<b>網路位址</b>（IP）。</li><li>不放心的話，改用「開房間」只和朋友玩。</li></ul><div class="row"><button type="button" id="cono" class="ghost">取消</button><button type="button" id="cook" class="big">同意並配對</button></div></div></div>
 <div id="ask" class="veil" hidden><div class="card"><h2 id="asktext">要離開房間嗎？</h2><div class="row"><button type="button" id="ano" class="big">繼續玩</button><button type="button" id="ayes" class="ghost">離開</button></div></div></div>
 <nav id="tools"><button type="button" id="bfull" aria-label="全螢幕" hidden></button><button type="button" id="bmute" aria-label="靜音"></button><button type="button" id="bmenu" aria-label="離開房間" hidden></button></nav>
+<div id="shield" hidden></div>
 <div id="toast" role="status"></div>
 <noscript>請開啟 JavaScript 才能遊玩。</noscript>
 <script type="module" src="js/main.js"></script>
