@@ -1,7 +1,7 @@
 // 所有可調的數值都在這裡。距離公尺、時間秒（NET 是毫秒）。
 // 【定】＝使用者決定，不可自行更改；其餘是建議值，可以調。規則說明見 docs/遊戲規格.md
 
-export const VERSION = '6';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
+export const VERSION = '7';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
 
 /** 場地：以原點為中心的正方形，角色中心可走 ±half。blocks 是障礙物（擋人、擋衝撞、擋沖天炮）；h 是畫面用的參考高度 */
 export const ARENA = {
@@ -22,8 +22,8 @@ export const GAME = {
   time: 60,          // 【定】一局 60 秒
   countdown: 3,
   minPlayers: 2,
-  maxPlayers: 12,    // 【定】
-  maxNian: 3,        // 【定】
+  maxPlayers: 30,    // 【定】含電腦玩家
+  maxNian: 7,        // 【定】人越多年獸越多；【建議】最多 7 隻
   skins: ['rocket_boy', 'pyro', 'lion_dancer', 'beehive'], // 【定】四種人物：沖天炮少年、煙火師、舞獅武師、蜂炮裝備的人；player.skin 是這裡的索引
 };
 
@@ -40,12 +40,25 @@ export const NIAN = {
   r: 0.8, speed: HUMAN.speed * 1.5,   // 【定】一般人的 1.5 倍
   cd: [5, 0, 10],    // 【定】衝撞、頂、變澎
   charge: { warn: .55, dist: 9, time: 0.5, width: 2.2 },
-  butt: { warn: .18, total: .38, r: 2.4, angle: Math.PI * 0.6 },  // angle 是扇形總張角
+  butt: { warn: .18, total: .38, r: 2.4, angle: Math.PI },  // 【定】angle 是總張角：正前方 180 度（左右各 90 度）
   puff: { time: 1.5, r: 2, h: 3.4, push: [.1, 1.2], move: 0.55, back: { fly: .9, high: 2 } },   // r、h 是反彈的範圍與高度，push 是第幾秒到第幾秒會把 r 內的人彈開（脹開到漏氣前），move 是期間移動速度倍率，back 是彈回去的鞭炮
   safe: 0.6,         // 被炸到後的無敵時間
+  push: { dist: 1.5, time: .18 },   // 【定】被炸到扣血時往後推幾公尺；time 是幾秒內推完
+  stun: { time: .5, immune: 2.5, again: false },   // 【定】後退完再暈幾秒。【建議】immune 是暈完後幾秒內不會再暈（照樣扣血和後退）；again 是暈的時候再被炸要不要重新計時
   cool: { from: 4, step: 0.06, min: 0.5 },   // 超過 from 個一般人後，每人少 step，最低 min
-  hpPer: 5,          // 【定】血量＝一般人數×5
+  hpPer: 3,          // 【定】總血量＝一般人數×3，多隻平分
   hpMin: 3,          // 每隻最少幾滴
+};
+
+/** 紅包：碰到就隨機得到自己陣營的一種效果，新的蓋掉舊的。【定】every、rush、rushEvery、time 裡的 5 種秒數、small、spread、砲的 2 倍 */
+export const GIFT = {
+  every: 5, rush: 10, rushEvery: 1,   // 每幾秒掉一個；最後 rush 秒改成每 rushEvery 秒一個
+  fall: 1.2, r: .6,                   // 從空中落地幾秒（落地前碰不到）；紅包的半徑，加上角色半徑就是觸碰距離
+  time: { cool: 10, big: 5, small: 10, triple: 10, huge: 10, reset: 1, refresh: 1 },   // 效果秒數；reset、refresh 立刻生效，1 秒只是給畫面顯示
+  big: NIAN.puff.r / NIAN.r, small: .5,   // 體型倍率：變大＝變澎的大小
+  fast: 2,                            // 縮小時移動和攻擊動作的速度倍率
+  cool: .5, huge: 2, spread: Math.PI / 6,   // 冷卻倍率、大顆砲倍率（半徑）、三連發左右各偏幾度
+  kinds: { nian: ['cool', 'reset', 'big', 'small'], human: ['refresh', 'triple', 'huge'] },
 };
 
 /** 擊退：水平距離、滯空時間（決定高度） */
@@ -66,13 +79,17 @@ export const BOT = {
   focus: 2,                // 同時最多顧得了幾個預警
   turn: 11,                // 轉身速度（弧度／秒）
   human: {
+    see: { lag: [.3, .5], react: [.3, .65], behind: .35, miss: .32, focus: 2 },   // 一般人自己的眼力，意思和上面同名的一樣（上面那組給年獸用）。年獸血量變少後調弱成普通玩家：反應慢、常漏看
+    slip: .2, slipBy: 3,   // 出手時手滑的機率、手滑時誤差變成幾倍
     keep: [4.5, 8], safe: 5.5, panic: 3.2, space: 3, woolFar: 6, greedy: .3, lazy: .3,   // 想保持的距離、多遠算安全、多近會衝刺逃、和同伴的間隔、撿羊毛
-    wait: [[.2, 1.2], [.5, 2.4], [.5, 2]], dashOut: .55,                                // 冷卻好了之後幾秒內才用；用衝刺躲預警的機率
-    rocket: [4, 13], lead: [.7, 1.1], miss: .1, punish: .4, wild: .12, turns: .3,      // 沖天炮距離、提前量、角度誤差；年獸停下來時／移動時每次考慮丟鞭炮的機率；同伴每有一顆在天上就少丟多少
-    throwLead: [.7, 1.1], throwMiss: .5,   // 鞭炮落點的提前量（1＝完全照年獸現在的速度）、誤差幾公尺
+    gift: .75, giftFar: 7,   // 每次換心情時想不想撿紅包的機率、多遠以內才去撿
+    wait: [[.5, 2.3], [.5, 2.4], [.5, 2.4]], dashOut: .55,                                // 冷卻好了之後幾秒內才用；用衝刺躲預警的機率
+    rocket: [4, 13], lead: [.2, 1.4], miss: .8, punish: .4, wild: .12, turns: .3,      // 沖天炮距離、提前量、角度誤差；年獸停下來時／移動時每次考慮丟鞭炮的機率；同伴每有一顆在天上就少丟多少
+    throwLead: [.1, 1.4], throwMiss: 3.6,   // 鞭炮落點的提前量（1＝完全照年獸現在的速度）、誤差幾公尺
   },
   nian: {
     pace: [.55, .75], blind: .55,   // 平常追人用全速的幾成（年獸比人快很多，全速追會甩不掉；躲預警才用全速）；忙著追人、沒注意到鞭炮落點的機率（鞭炮飛得久，每顆都躲就炸不到了）
+    gift: .6, giftFar: 6,   // 同上，年獸的
     rest: [1, 1.9], restCharge: .75, restButt: .55, crowdRest: .6, crowdMiss: .6,   // 衝撞、頂之後喘口氣幾秒與機率；應付的人越多，越常喘氣、越容易漏看預警
     wait: [[.2, 1.6], [.2, .9], [.5, 2]], lazy: .2, buttFar: 1.7, butt: .7, charge: [2.5, 7.5], lead: [.5, 1], miss: .1, puffMany: .4, puffOne: .35, soon: .45,
     // 每次考慮時的機率與誤差：多近會頂、頂的機率、衝撞距離、提前量、角度誤差、兩發以上要中／單發要中時變澎的機率、鞭炮剩幾秒落地才考慮變澎
@@ -89,12 +106,12 @@ export const NET = {
   hold: 10000, choose: 5000,   // 【定】換房主：總共 10 秒，第 5 秒公布人選
   giveUp: 60000,     // 換房主最久等多久
   hidden: 2500,      // 房主切到背景多久就主動交棒
-  dial: 9000, candDial: 3500, hello: 6000, pending: 16,
+  dial: 9000, candDial: 3500, hello: 6000, pending: 40,   // pending 是同時等報到的連線數，要大於 maxPlayers，換房主時大家會一起連過來
   guest: { msg: 2048, cast: 32, rate: 20, burst: 50, castRate: 35, castBurst: 70, strikes: 20, flood: 200 }, // 訪客資料上限
 };
 
-/** 依總人數建議幾隻年獸 */
-export const suggestNian = n => n >= 12 ? 3 : n >= 8 ? 2 : 1;
+/** 【定】依總人數建議幾隻年獸：每 5 人一組，不滿也算一隻 */
+export const suggestNian = n => Math.max(1, Math.min(GAME.maxNian, Math.ceil(n / 5)));
 /** 每隻年獸的血量 */
 export const nianHp = (humans, nians) => Math.max(NIAN.hpMin, Math.ceil(humans * NIAN.hpPer / Math.max(1, nians)));
 /** 年獸冷卻倍率 */

@@ -5,8 +5,8 @@ await Promise.all(sizes.map(async ([w, h]) => {
   const { p, tag, shot, ms, done } = await open({ w, h, query: '&bots=11' }), out = async n => { const o = await outside(p); if (o.length) fails.push(`${tag} ${n} 超出畫面：${o}`); };
   try {
     await shot('1首頁'); await out('首頁'); await p.fill('#name', '小羊'); await p.tap('#bhost'); await p.waitForFunction('sheep.s?.room'); await ms(800); await shot('2等待室'); await out('等待室');
-    if (!await p.evaluate(() => !document.getElementById('bstart').disabled && document.getElementById('ptip').textContent.includes('NPC'))) fails.push(tag + ' 沒人自願時應由 NPC 補上年獸'); await p.tap('#counts [data-n="1"]'); await ms(200); const one = await p.evaluate(() => sheep.s.room.pick); await p.tap('#counts [data-n="0"]'); await ms(200); const auto = await p.evaluate(() => sheep.s.room.pick);
-    if (one.count !== 1 || !auto.auto || auto.count !== 3) fails.push(`${tag} 數量按鈕 ${JSON.stringify([one, auto])}`);
+    if (!await p.evaluate(() => !document.getElementById('bstart').disabled && document.getElementById('ptip').textContent.includes('NPC'))) fails.push(tag + ' 沒人自願時應由 NPC 補上年獸'); await p.tap('#counts .less'); await ms(200); const one = await p.evaluate(() => sheep.s.room.pick); await p.tap('#counts .auto'); await ms(200); const auto = await p.evaluate(() => sheep.s.room.pick);
+    if (one.count !== 2 || one.auto || !auto.auto || auto.count !== 3) fails.push(`${tag} 數量按鈕 ${JSON.stringify([one, auto])}`);
     await p.tap('#modes [data-m=random]'); await p.tap('#bstart'); const mem = [];
     for (let i = 0; i < N; i++) {
       await p.waitForFunction(() => sheep.s.room.phase === 'play', null, { timeout: 15000 }); await ms(300); let peak = {};

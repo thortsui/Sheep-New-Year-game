@@ -16,7 +16,7 @@
 
 <div id="hud" hidden>
   <div id="zone"><div id="stick"><i id="knob"></i></div></div>
-  <div class="top"><div id="timer"><b>60</b></div><div id="foes"></div></div>
+  <div class="top"><div id="timer"><b>60</b></div><div id="foes"></div><div id="dizzy" hidden><b>暈眩中</b><i></i></div><div id="buff" hidden><b></b><span></span><i></i></div></div>
   <div id="skills"></div>
   <div id="aimpad" hidden><i></i></div><div id="acancel" hidden>取消</div>
   <div id="flash"></div><div id="say" role="status"></div><div id="count"></div><div id="role"></div>
@@ -40,16 +40,16 @@
   <section class="card"><h2>電腦模式</h2><p class="hint">不用連線，馬上開打。你想當誰？</p>
     <div id="sroles"><button type="button" data-r="nian"><b>我當年獸</b><span>撐過 60 秒</span></button><button type="button" data-r="human"><b>我當一般人</b><span>一起炸年獸</span></button><button type="button" data-r="random"><b>隨機</b><span>看運氣</span></button></div>
     <div class="opts"><h3>NPC 玩家</h3><div class="step"><button type="button" id="sminus" aria-label="減少 NPC">−</button><b id="snum"></b><button type="button" id="splus" aria-label="增加 NPC">＋</button></div>
-      <h3>年獸數量</h3><div id="scounts" class="seg"><button type="button" data-n="0">自動</button><button type="button" data-n="1" aria-label="1 隻">1</button><button type="button" data-n="2" aria-label="2 隻">2</button><button type="button" data-n="3" aria-label="3 隻">3</button></div></div>
-    <p id="stip"></p>
+      <h3>年獸數量</h3><div id="scounts" class="many"><button type="button" class="auto">自動</button><div class="step"><button type="button" class="less" aria-label="減少年獸">−</button><b></b><button type="button" class="more" aria-label="增加年獸">＋</button></div></div></div>
+    <p id="stip"></p><p id="sdev" class="dev"></p>
     <div class="row"><button type="button" id="sback" class="ghost">返回</button><button type="button" id="sstart" class="big">開始遊戲</button></div></section>
 </main>
 
 <main id="lobby" class="screen" hidden>
   <section class="card qr"><canvas id="qr" width="10" height="10"></canvas><div class="codebox"><span>房號</span><b id="rcode"></b><button type="button" id="bcopy" class="text">複製連結</button></div></section>
   <section class="card who"><div class="head"><h2>玩家 <b id="pn"></b></h2><div id="npc"><h3>NPC</h3><div class="step"><button type="button" id="nminus" aria-label="減少 NPC 玩家">−</button><b id="nnum"></b><button type="button" id="nplus" aria-label="增加 NPC 玩家">＋</button></div></div><button type="button" id="bvol"></button></div><ul id="plist"></ul>
-    <div id="pickbox"><h3>誰當年獸</h3><div id="modes" class="seg"><button type="button" data-m="volunteer">自願</button><button type="button" data-m="random">隨機</button><button type="button" data-m="manual">指定</button></div><h3>數量</h3><div id="counts" class="seg"><button type="button" data-n="0">自動</button><button type="button" data-n="1" aria-label="1 隻">1</button><button type="button" data-n="2" aria-label="2 隻">2</button><button type="button" data-n="3" aria-label="3 隻">3</button></div></div>
-    <p id="ptip"></p></section>
+    <div id="pickbox"><h3>誰當年獸</h3><div id="modes" class="seg"><button type="button" data-m="volunteer">自願</button><button type="button" data-m="random">隨機</button><button type="button" data-m="manual">指定</button></div><h3>數量</h3><div id="counts" class="many"><button type="button" class="auto">自動</button><div class="step"><button type="button" class="less" aria-label="減少年獸">−</button><b></b><button type="button" class="more" aria-label="增加年獸">＋</button></div></div></div>
+    <p id="ptip"></p><p id="ldev" class="dev"></p></section>
   <footer><button type="button" id="bexit" class="ghost">離開</button><button type="button" id="bstart" class="big">開始遊戲</button></footer>
 </main>
 

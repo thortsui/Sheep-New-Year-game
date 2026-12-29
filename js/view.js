@@ -6,6 +6,8 @@ import { Human, Nian } from './view_actors.js';
 import { Fx } from './fx.js';
 import { ARENA } from './config.js';
 import { SkyFire } from './sky_fire.js';
+import { Gifts } from './gift.js';
+import { scaleOf } from './sim.js';
 
 const { sin, cos, PI, min, max, abs, atan2, hypot } = Math, clamp = (v, a, b) => min(b, max(a, v)), wrap = a => atan2(sin(a), cos(a)), step = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
 /* 由低到高：像素比上限、陰影、法線貼圖、天空煙火同時幾發 */
@@ -20,7 +22,7 @@ export class View {
     this.actors = new Map(); this.camYaw = 0; this.camPos = new T.Vector3(0, 6, 12); this.look = new T.Vector3(0, 1, 0); this.dist = 5; this.snap = true; this.level = 2; this.lock = false; this.ms = 16.7; this.n = 0; this.sum = 0; this.good = 0; this.cap = 3; this.orbit = 0; this.mode = 'menu'; this.follow = null; this.v = new T.Vector3(); this.fr = new T.Frustum(); this.pm = new T.Matrix4(); this.piv = new T.Vector3(); this.side = new T.Vector3(); this.turn = 0; this.prey = null; this.preyT = 0; this.soft = 0; this.sp = new T.Sphere(new T.Vector3(), 2.6);
     canvas.addEventListener('webglcontextlost', e => e.preventDefault()); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200));
   }
-  async load(on) { await loadAll(on); this.map = buildMap(); this.scene.add(this.map); this.fx = new Fx(this.scene); this.fire = new SkyFire(this.scene); const m = (navigator.deviceMemory || 4), c = navigator.hardwareConcurrency || 4; this.setLevel(m <= 2 || c <= 4 ? 1 : 2); this.resize(); this.r.compile(this.scene, this.cam); }
+  async load(on) { await loadAll(on); this.map = buildMap(); this.scene.add(this.map); this.fx = new Fx(this.scene); this.fire = new SkyFire(this.scene); this.gifts = new Gifts(this.scene); const m = (navigator.deviceMemory || 4), c = navigator.hardwareConcurrency || 4; this.setLevel(m <= 2 || c <= 4 ? 1 : 2); this.resize(); this.r.compile(this.scene, this.cam); }
   setLevel(i) { i = clamp(i, 0, 3); this.level = i; const L = LEVELS[i], sh = !!L.shadow; if (this.sun.castShadow !== sh) this.sun.castShadow = sh; setDetail(L.detail); if (this.fx) this.fx.low = i < 1; for (const a of this.actors.values()) this.detailOf(a); this.resize(); }
   detailOf(a) { if (a.wool) { const v = LEVELS[this.level].detail ? a.wool.nmap : null; if (a.wool.normalMap !== v) { a.wool.normalMap = v; a.wool.needsUpdate = true; } } }
   resize() { const w = innerWidth, h = innerHeight; this.r.setPixelRatio(min(devicePixelRatio || 1, LEVELS[this.level].dpr)); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.tall = h > w; this.cam.fov = this.tall ? 68 : 54; this.cam.updateProjectionMatrix(); this.offset(); }
@@ -36,7 +38,7 @@ export class View {
   sync(list, skinOf) {
     const seen = new Set(); for (const a of list) {
       seen.add(a.id); const key = a.role === 'nian' ? 'n' : 'h' + skinOf(a.id); let o = this.actors.get(a.id); if (o && o.key !== key) { this.drop(a.id); o = null; }
-      if (!o) { o = a.role === 'nian' ? new Nian() : new Human(skinOf(a.id)); o.key = key; o.id = a.id; o.yaw = a.yaw; this.detailOf(o); this.scene.add(o.group); this.actors.set(a.id, o); }
+      if (!o) { o = a.role === 'nian' ? new Nian() : new Human(skinOf(a.id)); o.key = key; o.id = a.id; o.yaw = a.yaw; o.k = scaleOf(a); this.detailOf(o); this.scene.add(o.group); this.actors.set(a.id, o); }
     }
     for (const id of [...this.actors.keys()]) if (!seen.has(id)) this.drop(id);
   }
@@ -46,13 +48,15 @@ export class View {
   /** 遊戲中：frame＝session.frame()，me＝跟誰，mood＝結算表情(id) */
   update(dt, frame, { me, skinOf, mood, mode }) {
     const L = frame ? frame.actors : []; this.sync(L, skinOf); const sh = [];
-    for (const a of L) { const o = this.actors.get(a.id); o.a = a; o.group.position.set(a.x, a.y, a.z); o.yaw += wrap(a.yaw - o.yaw) * (1 - Math.exp(-18 * dt)); o.group.rotation.y = o.yaw; o.update(dt, a, mood?.(a)); sh.push({ x: a.x, y: a.y, z: a.z, r: a.role === 'nian' ? 2.5 + (o.puff || 0) * 2.6 : 1.15 }); }
-    this.fx.update(dt, this.cam, frame); this.fx.shadows(sh, frame?.wools);
+    for (const a of L) { const o = this.actors.get(a.id); o.a = a; o.group.position.set(a.x, a.y, a.z); o.yaw += wrap(a.yaw - o.yaw) * (1 - Math.exp(-18 * dt)); o.group.rotation.y = o.yaw;
+      // 紅包的變大、縮小：平順縮放，約 0.4 秒到位
+      const k = scaleOf(a); o.k += (k - o.k) * (1 - Math.exp(-9 * dt)); if (abs(o.k - k) < .004) o.k = k; o.group.scale.setScalar(o.k); o.update(dt, a, mood?.(a)); sh.push({ x: a.x, y: a.y, z: a.z, r: (a.role === 'nian' ? 2.5 + (o.puff || 0) * 2.6 : 1.15) * o.k }); }
+    this.fx.me = me; this.fx.size ||= id => this.actors.get(id)?.k; this.fx.update(dt, this.cam, frame); for (const g of this.gifts.update(dt, frame?.gifts, this.map.userData.halo.px.value)) sh.push(g); this.fx.shadows(sh, frame?.wools);
     if (mode === 'follow' && this.actors.has(me)) { const o = this.actors.get(me); if (o.kind === 'nian') this.chase(dt, o); else this.track(dt, o); } else this.circle(dt, mode, me);
     this.fire.update(dt, atan2(this.look.x - this.camPos.x, this.look.z - this.camPos.z), LEVELS[this.level].fire, this.map.userData.halo.px.value);
-    this.cam.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); for (const o of this.actors.values()) { this.sp.center.copy(o.group.position); this.sp.center.y += 1 + (o.puff || 0); this.sp.radius = 2.6 + (o.puff || 0) * 1.2; let on = this.fr.intersectsSphere(this.sp);
+    this.cam.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); for (const o of this.actors.values()) { this.sp.center.copy(o.group.position); this.sp.center.y += (1 + (o.puff || 0)) * o.k; this.sp.radius = (2.6 + (o.puff || 0) * 1.2) * max(.7, o.k); let on = this.fr.intersectsSphere(this.sp);
       // 人在畫面外、長影子還在畫面內時也要畫，影子才不會突然不見
-      if (!on && this.sun.castShadow) { const h = (o.kind === 'nian' ? 2.4 : 1.7) + o.group.position.y, L = h / SUN.light.y / 2; this.sp.center.set(o.group.position.x - SUN.light.x * L, 0, o.group.position.z - SUN.light.z * L); this.sp.radius = L * .9 + .6; on = this.fr.intersectsSphere(this.sp); } o.group.visible = on; }
+      if (!on && this.sun.castShadow) { const h = (o.kind === 'nian' ? 2.4 : 1.7) * o.k + o.group.position.y, L = h / SUN.light.y / 2; this.sp.center.set(o.group.position.x - SUN.light.x * L, 0, o.group.position.z - SUN.light.z * L); this.sp.radius = L * .9 + .6; on = this.fr.intersectsSphere(this.sp); } o.group.visible = on; }
   }
   /** 一般人的鏡頭要對準哪隻年獸：最近的活年獸。別隻要明顯更近才換，換過 1 秒內不再換，兩隻差不多近時才不會來回跳 */
   target(dt, p) {
@@ -69,7 +73,7 @@ export class View {
     }
     const sx = sin(this.camYaw), cz = cos(this.camYaw), lim = ARENA.half - .15, far = fly && hypot(a.vx, a.vz) > 12, al = to('ahead', max(0, dx * sx + dz * cz), 7);
     // 年獸在附近變澎、自己飛很遠時退後抬高
-    const fat = to('fat', n?.a.act === 'puff' && n.a.actT < 1.3 ? 1 - step(4, 9, d) : 0, n?.a.act === 'puff' ? 12 : 4), air = to('air', far ? 1 : 0, far ? 5 : 2.5), D = 5.4 * (this.tall ? 1.22 : 1) * (1 + fat * .5 + air * .3);
+    const huge = n ? clamp((n.k - 1) / 1.5, 0, 1) : 0, fat = to('fat', max(n?.a.act === 'puff' && n.a.actT < 1.3 ? (1 + huge * .5) * (1 - step(4, 9, d)) : 0, huge * (1 - step(6, 15, d) * .6)), n?.a.act === 'puff' ? 12 : 4), air = to('air', far ? 1 : 0, far ? 5 : 2.5), D = 5.4 * (this.tall ? 1.22 : 1) * (1 + fat * .5 + air * .3);
     if (snap) this.piv.copy(p); else this.piv.lerp(p, ease(far || air > .3 ? 10 : 14)); const q = this.piv, ax = clamp(q.x, -lim, lim), az = clamp(q.z, -lim, lim), bx = -sx * D, bz = -cz * D;
     // 靠牆：稍微縮短，再退到牆外並藏起那面房屋；太短的話會變成俯視，遠處的年獸和自己就放不進同一個畫面
     let t = 1; if (bx > 0) t = min(t, (lim - ax) / bx); if (bx < 0) t = min(t, (-lim - ax) / bx); if (bz > 0) t = min(t, (lim - az) / bz); if (bz < 0) t = min(t, (-lim - az) / bz); const k = to('dist', clamp(t, .88, 1), t < this.dist ? 9 : 4), x = ax + bx * k, z = az + bz * k;
@@ -84,8 +88,8 @@ export class View {
     const a = o.a, p = o.group.position, d = wrap(a.yaw - this.camYaw), sp = hypot(a.vx, a.vz);
     if (this.snap) this.camYaw = a.yaw; else if ((sp > .4 || a.act === 'charge_warn' || a.act === 'charge')) this.camYaw = wrap(this.camYaw + sin(d) * (abs(d) > 2.6 ? .35 : 1) * dt * 2.1);
     // 變澎時鏡頭退後、抬高，毛球才不會擋住整個畫面
-    this.fat = this.snap ? 0 : (this.fat || 0) + ((a.act === 'puff' && a.actT < 1.3 ? 1 : 0) - (this.fat || 0)) * (1 - Math.exp(-(a.act === 'puff' ? 18 : 4) * dt)); const fat = this.fat;
-    const D = 6.6 * (this.tall ? 1.22 : 1) * (1 + fat * .5), H = 4.1 * (this.tall ? 1.25 : 1) + fat * 2.4, eye = 1.25 - (this.tall ? .3 : 0), sx = sin(this.camYaw), cz = cos(this.camYaw), lim = ARENA.half - .15;
+    const huge = clamp((o.k - 1) / 1.5, 0, 1), tiny = clamp((1 - o.k) * 2, 0, 1); this.fat = this.snap ? 0 : (this.fat || 0) + ((a.act === 'puff' && a.actT < 1.3 ? 1 + huge : huge * 1.25) - (this.fat || 0)) * (1 - Math.exp(-(a.act === 'puff' ? 18 : 4) * dt)); const fat = this.fat;
+    const D = 6.6 * (this.tall ? 1.22 : 1) * (1 + fat * .5) * (1 - tiny * .16), H = 4.1 * (this.tall ? 1.25 : 1) * (1 - tiny * .16) + fat * 2.4, eye = 1.25 - (this.tall ? .3 : 0), sx = sin(this.camYaw), cz = cos(this.camYaw), lim = ARENA.half - .15;
     // 靠近院牆時先縮短、抬高；還不夠就退到牆外，並把擋住的那面房屋藏起來（hideWalls）
     let t = 1; const ax = clamp(p.x, -lim, lim), az = clamp(p.z, -lim, lim), bx = -sx * D, bz = -cz * D; if (bx > 0) t = min(t, (lim - ax) / bx); if (bx < 0) t = min(t, (-lim - ax) / bx); if (bz > 0) t = min(t, (lim - az) / bz); if (bz < 0) t = min(t, (-lim - az) / bz); t = clamp(t, .62, 1);
     this.dist += (t - this.dist) * (this.snap ? 1 : 1 - Math.exp(-(t < this.dist ? 16 : 4) * dt)); const k = min(t, this.dist), up = (1 - k) * 2.2 + this.over(p, bx * k, bz * k, dt); this.v.set(ax + bx * k, H + up, az + bz * k);
@@ -104,7 +108,7 @@ export class View {
   /** 選單、旁觀、結算用的環繞鏡頭 */
   circle(dt, mode, me) {
     this.orbit += dt * (mode === 'result' ? .16 : .07); let cx = 0, cz = 0, r = 9.8, h = 3.6, ly = 1.6; const f = this.actors.get(me);
-    if (mode === 'result' && f) { cx = clamp(f.group.position.x, -8, 8); cz = clamp(f.group.position.z, -8, 8); r = f.kind === 'nian' ? 5.4 : 4.3; h = 1.5; ly = 2.5; if (this.tall) { r *= 1.3; ly = 2.1; } } else if (mode === 'watch') { r = 11.5; h = 7.5; ly = .3; } else { r = this.tall ? 7.4 : 6.6; h = 1.9; ly = this.tall ? 2.4 : 1.7; cz = 4.6; }
+    if (mode === 'result' && f) { cx = clamp(f.group.position.x, -8, 8); cz = clamp(f.group.position.z, -8, 8); r = f.kind === 'nian' ? 5.4 * max(1, f.k * .8) : 4.3; h = 1.5; ly = 2.5; if (this.tall) { r *= 1.3; ly = 2.1; } } else if (mode === 'watch') { r = 11.5; h = 7.5; ly = .3; } else { r = this.tall ? 7.4 : 6.6; h = 1.9; ly = this.tall ? 2.4 : 1.7; cz = 4.6; }
     const a = mode === 'menu' ? sin(this.orbit * 1.5) * .5 : this.orbit, L = ARENA.half - .2; this.v.set(clamp(cx + sin(a) * r, -L, L), h, clamp(cz + cos(a) * r, -L, L)); const k = this.snap ? 1 : 1 - Math.exp(-3.5 * dt); this.camPos.lerp(this.v, k); this.look.lerp(this.v.set(cx, ly, cz), k); this.snap = false; this.apply();
   }
   render() { this.r.info.reset(); this.r.render(this.scene, this.cam); }
