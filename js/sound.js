@@ -1,4 +1,4 @@
-// 音效用 WebAudio 當場合成；背景音樂、人聲、人群是 assets/audio 的音檔（來源與授權見 assets/audio/來源.md），遠處煙火也是合成的。
+// 六個技能的使用音效、背景音樂、人聲、人群是 assets/audio 的音檔（來源與授權見 assets/audio/來源.md）；其他音效和遠處煙火用 WebAudio 當場合成。
 // 接法：fx 遊戲音效 → out；amb 人群與煙火、mus 音樂 → duck（大聲音效時讓開）→ out → 壓縮 → 喇叭。靜音只關 out，切到背景整個暫停。
 const KEY = 'sheepyear-mute', PAD = .25, SONG = 43.68, CROWD = 26, FAST = 1.2, LAUGH = [0, 3.2, 6.4], VOL = { fx: 1, amb: .3, mus: .42, sing: 1.1 };
 let ac = null, out = null, fx = null, amb = null, mus = null, duck = null, bus = null, noiseBuf = null, muted = false; try { muted = localStorage.getItem(KEY) === '1'; } catch { }
@@ -28,24 +28,31 @@ const FX = {
   charge: v => { noise(.6, .5 * v, 300, 1900, 1.2, 'bandpass'); tone(95, 160, .5, .4 * v, 'sawtooth'); }, dash: v => noise(.28, .3 * v, 700, 3000, 1.4, 'bandpass'), butt: v => { noise(.16, .4 * v, 500, 1600, 1, 'bandpass'); tone(160, 90, .15, .3 * v, 'square'); }, throw: v => { noise(.18, .2 * v, 900, 2400, 2, 'bandpass'); noise(.8, .07 * v, 5200, 6400, 3, 'bandpass', .1); }, rocket: v => { tone(500, 2300, .5, .18 * v, 'sawtooth'); noise(.55, .35 * v, 1200, 4200, 1.5, 'bandpass'); }, pickup: v => { tone(784, 784, .1, .16 * v, 'triangle'); tone(1175, 1175, .16, .16 * v, 'triangle', .08); }, dead: v => { tone(380, 70, .9, .4 * v, 'sawtooth'); drum(.9 * v, 110, .75); }, firework: v => { noise(.9, .4 * v, 1800, 120); for (let i = 0; i < 9; i++) noise(.025, .16 * v, 5000, 3000, 1, 'bandpass', .25 + rnd() * .8); }, no: v => tone(220, 180, .08, .12 * v, 'square'),
   win: v => [523, 587, 659, 784, 1047].forEach((f, i) => { tone(f, f, i > 3 ? .8 : .2, .2 * v, 'triangle', i * .13); drum(.4 * v, 160, i * .13); }), lose: v => [440, 392, 330, 262].forEach((f, i) => tone(f, f, .32, .17 * v, 'triangle', i * .2)),
 }, last = {};
+/** 使用技能的真實錄音（檔名 sk_技能）和音量；還沒載好或抓不到就用上面同名的合成音 */
+const SKILL = { charge: 1.5, butt: 1.2, puff: 1, dash: .9, throw: .8, rocket: 1.3 };
+/** 有錄音就播並回傳 true。每次音高略有不同，連續用才不會一模一樣；跳過 mp3 開頭的編碼空白，按下就有聲 */
+function sample(n, v) { const b = SKILL[n] && buf['sk_' + n]; if (!b) return false; const s = ac.createBufferSource(); s.buffer = b; s.playbackRate.value = R(.95, 1.06); s.connect(vol(v * SKILL[n], fx)); s.start(0, b.lead); count.skill[n] = (count.skill[n] || 0) + 1; return true; }
+const lead = b => { const d = b.getChannelData(0); let i = 0; while (i < d.length && Math.abs(d[i]) < .01) i++; return i < d.length ? Math.max(0, i / b.sampleRate - .002) : 0; };
 /** vol：0～1，依距離遞減；同一音效 45 毫秒內不重複，避免爆音 */
-export function play(n, vol = 1) { if (!ac || muted || ac.state !== 'running' || vol < .02) return; const t = ac.currentTime; if (t - (last[n] || -1) < .045) return; last[n] = t; FX[n]?.(vol); const k = DUCK[n]; if (k) { const g = duck.gain, l = 1 - k[0] * Math.min(1, vol); g.cancelScheduledValues(t); g.setTargetAtTime(l, t, .015); g.setTargetAtTime(1, t + k[1], .25); } }
+export function play(n, v = 1) { if (!ac || muted || ac.state !== 'running' || v < .02) return; const t = ac.currentTime; if (t - (last[n] || -1) < .045) return; last[n] = t; if (!sample(n, v)) FX[n]?.(v); const k = DUCK[n]; if (k) { const g = duck.gain, l = 1 - k[0] * Math.min(1, v); g.cancelScheduledValues(t); g.setTargetAtTime(l, t, .015); g.setTargetAtTime(1, t + k[1], .25); } }
 /** 重要音效響的時候，音樂和環境聲先小聲：[降多少, 秒] */
 const DUCK = { boom: [.5, .3], hit: [.6, .4], knock: [.5, .3], charge: [.35, .4], rocket: [.35, .4], dead: [.6, .9], win: [.75, 1.6], lose: [.75, 1.3], go: [.4, .6], tick: [.4, .2] };
 
-/* 音檔：第一次點擊後才在背景依序下載；抓不到就安靜地略過，過一陣子再點擊會重試 */
+/* 音檔：第一次點擊後才在背景下載，小的技能音效先一起抓，再依序抓大的；抓不到就安靜地略過，過一陣子再點擊會重試 */
 const FILES = ['song', 'crowd', 'laugh', 'song_fast'], buf = {}; let busy = false, retry = 0;
 const decode = b => new Promise((ok, no) => { const p = ac.decodeAudioData(b, ok, no); p?.catch?.(no); });
 async function load() {
   if (busy || performance.now() < retry) return; busy = true;
-  for (const n of FILES) if (!buf[n]) try { const r = await fetch(new URL(`../assets/audio/${n}.mp3`, import.meta.url)); if (!r.ok) throw 0; buf[n] = await decode(await r.arrayBuffer()); if (n === 'crowd') crowd(); else if (n !== 'laugh') tune(); } catch { retry = performance.now() + 30000; }
+  const get = async (n, then) => { if (!buf[n]) try { const r = await fetch(new URL(`../assets/audio/${n}.mp3`, import.meta.url)); if (!r.ok) throw 0; const b = await decode(await r.arrayBuffer()); then?.(b); buf[n] = b; return true; } catch { retry = performance.now() + 30000; } };
+  await Promise.all(Object.keys(SKILL).map(n => get('sk_' + n, b => { b.lead = lead(b); })));
+  for (const n of FILES) if (await get(n)) { if (n === 'crowd') crowd(); else if (n !== 'laugh') tune(); }
   busy = false;
 }
 /** 循環播放：檔案前後各多放 PAD 秒的循環內容，解碼時開頭差幾十毫秒也不會有空隙 */
 function loop(b, len, to, at, from = 0) { const s = ac.createBufferSource(); s.buffer = b; s.loop = true; s.loopStart = PAD; s.loopEnd = PAD + len; s.connect(to); s.start(at, PAD + from); return s; }
 
 /* 人群聊天、笑聲、遠處煙火 */
-let people = null, nextF = 0, nextL = 0, skyAt = -9; const count = { firework: 0, laugh: 0 };
+let people = null, nextF = 0, nextL = 0, skyAt = -9; const count = { firework: 0, laugh: 0, skill: {} };
 function crowd() { if (people) return; const t = ac.currentTime, g = vol(0, amb); g.gain.setTargetAtTime(1, t, 1); people = loop(buf.crowd, CROWD, g, t, R(0, CROWD)); }
 const side = (p, to) => { if (!ac.createStereoPanner) return to; const n = ac.createStereoPanner(); n.pan.value = Math.max(-1, Math.min(1, p)); n.connect(to); return n; };
 /** 一發遠處煙火：升空咻聲、悶悶的爆開、劈啪餘音。at＝幾秒後升空，rise＝升空秒數，pan＝左右，far＝0 近～1 遠 */
