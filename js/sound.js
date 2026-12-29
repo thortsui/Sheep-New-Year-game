@@ -34,7 +34,7 @@ export function play(n, vol = 1) { if (!ac || muted || ac.state !== 'running' ||
 const DUCK = { boom: [.5, .3], hit: [.6, .4], knock: [.5, .3], charge: [.35, .4], rocket: [.35, .4], dead: [.6, .9], win: [.75, 1.6], lose: [.75, 1.3], go: [.4, .6], tick: [.4, .2] };
 
 /* 音檔：第一次點擊後才在背景依序下載；抓不到就安靜地略過，過一陣子再點擊會重試 */
-const FILES = ['song', 'crowd', 'laugh'], buf = {}; let busy = false, retry = 0;
+const FILES = ['song', 'crowd', 'laugh', 'song_fast'], buf = {}; let busy = false, retry = 0;
 const decode = b => new Promise((ok, no) => { const p = ac.decodeAudioData(b, ok, no); p?.catch?.(no); });
 async function load() {
   if (busy || performance.now() < retry) return; busy = true;
@@ -65,13 +65,15 @@ function around() {
   if (t >= nextL) { nextL = t + R(13, 30); if (buf.laugh && !muted) { count.laugh++; const s = ac.createBufferSource(); s.buffer = buf.laugh; s.connect(vol(R(.5, 1), side(R(-.8, .8), amb))); s.start(t, LAUGH[rnd() * 3 | 0], 3.1); } }
 }
 
-/* 背景音樂〈恭喜恭喜〉：song 是純音樂，vocal 是同長度、對齊的人聲；沒有人聲檔時只播純音樂 */
+/* 背景音樂〈恭喜恭喜〉：song 是純音樂，song_fast 是同一份譜用 1.2 倍速重新演奏（音不會變高，還沒載好就先用變速代替）；vocal 是同長度、對齊的人聲；沒有人聲檔時只播純音樂 */
 let want = false, rate = 1, song = null, sing = null, voice = null, t0 = 0, p0 = 0; const where = t => (p0 + (t - t0) * rate) % SONG;
+/** 從目前的樂句位置開始播；位置一律用原速的秒數算 */
+function put(t, soft) { const f = rate !== 1 && buf.song_fast, g = vol(0, mus), s = loop(f || buf.song, f ? SONG / FAST : SONG, g, t, where(t) / (f ? FAST : 1)); g.gain.setTargetAtTime(1, t, soft); s.playbackRate.value = f ? 1 : rate; s.vol = g; return s; }
 /** on＝要不要播；fast＝最後 10 秒加快（只播純音樂，人聲淡出才不會變尖） */
-export function music(on, fast = false) { want = on; const r = fast ? FAST : 1; if (song && on && r !== rate) { const t = ac.currentTime; p0 = where(t); t0 = t; rate = r; for (const s of [song, sing]) s?.playbackRate.setValueAtTime(r, t); voice?.gain.setTargetAtTime(fast ? 0 : 1, t, fast ? .06 : .5); } else if (!song) rate = r; if (ac && !!song !== on || on && song && buf.vocal && !sing) tune(); }
+export function music(on, fast = false) { want = on; const r = fast ? FAST : 1; if (song && on && r !== rate) { const t = ac.currentTime + .03, old = song; p0 = where(t); t0 = t; rate = r; song = put(t, .015); old.vol.gain.setTargetAtTime(0, t, .015); old.stop(t + .12); sing?.playbackRate.setValueAtTime(r, t); voice?.gain.setTargetAtTime(fast ? 0 : 1, t, fast ? .06 : .5); } else if (!song) rate = r; if (ac && !!song !== on || on && song && buf.vocal && !sing) tune(); }
 function tune() {
   if (!want) { if (song) { const t = ac.currentTime; for (const s of [song, sing]) s?.stop(t + .05); song = sing = voice = null; } return; }
-  const t = ac.currentTime + .03; if (!song && buf.song) { const g = vol(0, mus); g.gain.setTargetAtTime(1, t, .08); song = loop(buf.song, SONG, g, t); t0 = t; p0 = 0; song.playbackRate.value = rate; }
+  const t = ac.currentTime + .03; if (!song && buf.song) { t0 = t; p0 = 0; song = put(t, .08); }
   if (song && !sing && buf.vocal) { voice = vol(0, vol(VOL.sing, mus)); sing = loop(buf.vocal, SONG, voice, t, where(t)); sing.playbackRate.value = rate; if (rate === 1) voice.gain.setTargetAtTime(1, t, .4); }
 }
 /** 測試用 */

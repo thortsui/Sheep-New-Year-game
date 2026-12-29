@@ -1,5 +1,5 @@
-// 背景音樂〈恭喜恭喜〉（陳歌辛 1914～1961 曲）純音樂版：只取主旋律，和聲、伴奏、鑼鼓、音色都是這支程式自己寫、自己合成的，沒有用任何錄音。
-// 重做：node tools/audio/make_music.mjs <暫存資料夾>（要有 ffmpeg），成品寫到 assets/audio/song.mp3
+// 〈恭喜恭喜〉（陳歌辛 1914～1961 曲）核對過的旋律資料，測試會讀；下面的 render 是第六版的合成器版，現在的音樂改由 tools/audio/band/ 產生。
+// 執行這支會把 assets/audio/song.mp3 蓋回舊的合成器版，平常不要跑。
 import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process'; import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const SR = 44100, BEAT = .39, BAR = BEAT * 4, INTRO = 4, VERSE = 12, BARS = INTRO + VERSE * 2, LOOP = BARS * BAR, PAD = .25;
