@@ -56,6 +56,12 @@ test('變澎：免疫，鞭炮反彈回丟的人，只擊退；反彈後的預�
   assert.equal(has(ev, 'reflect').length, 1); assert.equal(s.actor(1).hp, s.actor(1).hpMax); assert.deepEqual(has(ev, 'knock').map(e => [e.id, e.by, e.kind]), [[10, 1, 'reflect']]); assert.equal(warn.side, 'nian'); assert.equal(s.actor(1).knocks, 1);
 });
 test('變澎：沖天炮反彈回射的人', () => { const s = make([[4, -2]], [[4, 6, Math.PI]]); s.skill(10, 2); run(s, .4); s.skill(1, 2); const ev = run(s, 1.4); assert.equal(has(ev, 'reflect').length, 1); assert.equal(s.actor(1).hp, s.actor(1).hpMax); assert.equal(has(ev, 'knock')[0].id, 10); });
+test('變澎把旁邊的人往四面彈開約 5 公尺，遠的人、別的年獸和漏氣後不受影響', () => {
+  const s = make([[4, -9], [5.8, -9]], [[4, -7.5], [2.6, -9], [4, -5]]), [a, b, c] = [10, 11, 12].map(i => s.actor(i)); s.skill(1, 2); assert.equal(has(run(s, .05), 'knock').length, 0, '還在縮的時候不彈'); const ev = has(run(s, .2), 'knock');
+  assert.deepEqual(ev.map(e => [e.id, e.kind, e.by]), [[10, 'puff', 1], [11, 'puff', 1]]); assert.equal(c.act, 'idle'); assert.equal(s.actor(2).act, 'idle'); assert.equal(s.actor(1).knocks, 2); run(s, .8); near(a.z, -2.5, .3); near(a.x, 4, .1); near(b.x, -2.4, .3); near(b.z, -9, .1);
+  const q = make([[4, -9]], [[4, -5]]), h = q.actor(10); q.skill(1, 2); run(q, .5); h.z = -7.6; assert.equal(has(run(q, .1), 'knock').length, 1, '脹著的時候靠過來也會彈開');
+  const e = make([[4, -9]], [[4, -5]]); e.skill(1, 2); run(e, 1.3); e.actor(10).z = -7.6; assert.equal(has(run(e, .3), 'knock').length, 0, '漏氣後不彈');
+});
 test('變澎結束後就會受傷', () => { const s = make([[4, -2]], [[4, 6, Math.PI]]); s.skill(1, 2); run(s, 1.55); s.skill(10, 2); run(s, 1.2); assert.equal(s.actor(1).hp, s.actor(1).hpMax - 1); });
 test('預警過濾：一般人只看年獸的、年獸只看一般人的、旁觀者都有', () => {
   const s = make([[-3, 0, 0], [-8, -8]], [[4, 9, Math.PI], [5, 9], [6, 9]]); s.skill(1, 0); s.skill(2, 1); s.skill(10, 2); s.skill(11, 1); s.step(); const w = warnsOf(s.s); assert.deepEqual(w.map(q => q.side + q.shape).sort(), ['humancircle', 'humanline', 'nianfan', 'nianline']);

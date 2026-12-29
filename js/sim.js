@@ -149,7 +149,7 @@ export class Sim {
     a.actT += dt; const T = a.actT + 1e-6, sx = Math.sin(a.yaw), cz = Math.cos(a.yaw);
     if (FREE.has(a.act)) {
       const m = s.phase === 'end' ? 0 : hyp(a.mx, a.mz); if (m > .02) walk(a, a.role, a.act, a.mx, a.mz, dt);
-      if (a.act === 'throw') { if (T >= HUMAN.throw.time) go('idle'); } else if (a.act === 'puff') { if (T >= NIAN.puff.time) go('idle'); }
+      if (a.act === 'throw') { if (T >= HUMAN.throw.time) go('idle'); } else if (a.act === 'puff') { const [from, to] = NIAN.puff.push; if (T >= from && T <= to) for (const h of s.actors) if (h.role === 'human') { const dx = h.x - a.x, dz = h.z - a.z, d = hyp(dx, dz); if (d <= NIAN.puff.r) this.knock(h, a, d > .05 ? Math.atan2(dx, dz) : a.yaw, 'puff'); } if (T >= NIAN.puff.time) go('idle'); }
       else if ((m > .02) !== (a.act === 'run')) go(m > .02 ? 'run' : 'idle');
     } else if (a.act === 'charge_warn') { if (T >= NIAN.charge.warn) { go('charge'); this.emit('charge', p); } }
     else if (a.act === 'charge') {

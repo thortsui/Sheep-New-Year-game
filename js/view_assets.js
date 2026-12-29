@@ -18,7 +18,7 @@ function materials() {
   MAT.stone = S({ roughness: .92 }, 'stone', 'stonec', .38); MAT.wood = S({ roughness: .78 }, 'wood', 'woodc', .6); MAT.paint = S({ roughness: .65 }, 'clay', null, .4);
   MAT.paper = S({ roughness: .9 }, 'paper', null, .4); MAT.cloth = S({ roughness: .95 }, 'cloth', null, .6); MAT.gloss = S({ roughness: .35 }, 'clay', null, .25);
   MAT.gold = S({ roughness: .38, metalness: .25, emissive: '#5a3208', emissiveIntensity: .5 }, 'clay', null, .3);
-  MAT.glow = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(1.5, 1.15, .8) }); MAT.lamp = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(1.9, 1.25, .7) });
+  MAT.glow = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(1.5, 1.15, .8) }); MAT.lamp = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(1.3, 1, .8) });
   MAT.body = S({ roughness: .8 }, 'cloth', null, .55); MAT.wool = S({ roughness: .95 }, 'knit', null, .8); MAT.horn = S({ roughness: .7 }, 'fur', null, .5); MAT.prop = S({ roughness: .7 }, 'paper', null, .35);
   MAT.puff = new T.MeshLambertMaterial({ vertexColors: true, emissive: '#5a2f1c', emissiveIntensity: .6 }); MAT.fx = new T.MeshBasicMaterial({ vertexColors: true });
 }
@@ -26,20 +26,20 @@ function materials() {
 export function setDetail(on) { for (const m of [...Object.values(MAT), ...faceMats]) if (m.nmap) { const v = on ? m.nmap : null; if (m.normalMap !== v) { m.normalMap = v; m.needsUpdate = true; } } }
 const faceMats = [];
 
-/* 換色：大紅只留給鞭炮，其他模型的紅色頂點載入時換掉。模型檔不動，lite 與完整版、重建腳本都不受影響。
+/* 換色：模型的紅色頂點載入時調整。房屋、燈籠、春聯是喜氣的紅，但比鞭炮深；人物、年獸、煙火盒換成別的顏色，才襯得出鞭炮和沖天炮。模型檔不動，lite 與完整版、重建腳本都不受影響。
    每條規則 [色相起, 色相迄, 最低飽和, 新色相, 飽和倍率, 明度倍率]，角度制、紅色跨 0 所以起點用負數；依序比對，中了就停。
    RED 的鍵是「模型」或「模型/材質」，沒列到的用 '*'；null＝不換 */
-const red = (h, s = 1, v = 1) => [-40, 21, .38, h, s, v], WOOD = [[-40, 32, .38, 35, .75, 1.12]], TAN = [[-40, 32, .3, 38, .5, 1.15]], AMBER = [red(37, 1, 1.08)];
+const red = (h, s = 1, v = 1) => [-40, 21, .38, h, s, v], LACQ = [[-40, 32, .38, 4, 1.2, 1.12]], TAN = [[-40, 32, .3, 38, .5, 1.15]], AMBER = [red(37, 1, 1.08)];
 const RED = {
-  '*': WOOD, cracker: [[-40, 21, .38, -3, 1.3, 1.18]], cracker_string: [[-40, 21, .38, -3, 1.3, 1.25]],
+  '*': LACQ, cracker: [[-40, 21, .38, -3, 1.3, 1.18]], cracker_string: [[-40, 21, .38, -3, 1.3, 1.25]],
   // 人物：少年橘色滾邊、煙火師藍綠上衣、舞獅武師橘背心、蜂炮金黃安全帽；臉和皮膚不動
   'hero_class_rocket_1/face': null, 'people_villager_firework/face': null, 'hero_class_lion_2/face': null, 'newyear_tw_beehiveman/face': null,
   hero_class_rocket_1: [red(30)], people_villager_firework: [red(190, .85, .95)], hero_class_lion_2: [red(28, 1.15, 1.45)], newyear_tw_beehiveman: [red(43, .95, 1.1)],
   nian_sheep: [red(29, 1.05, 1.15)], wool_ball: AMBER, firework_box: [[-40, -9, .3, 36, 1.2, 1.1], red(186, .8, .95)], rocket: AMBER, fx_confetti: AMBER,
-  // 四合院：牆裙土灰、門窗柱子木色、燈籠金橘、春聯和福字金底深字、花盆藍綠
+  // 四合院：牆裙土灰；門窗柱子（'*'）朱漆、燈籠亮紅、春聯和福字紅底金字
   'he_wall/stone': TAN, 'he_door/stone': TAN, 'he_screen/stone': TAN, 'he_win_glaze/stone': TAN,
-  'couplets/paper': [red(42, .82, 1.5), [21, 65, .3, 25, .8, .22]], 'fu_sign/cloth': [red(42, .82, 1.4)], 'fu_sign/gold': [[0, 65, .2, 25, .8, .22]],
-  lantern_round: [red(29, 1.15, 1.1)], lantern_palace: AMBER, 'censer/paint': [red(186, .7, .9)], 'kumquat/gloss': [red(31, 1, 1.05)],
+  'couplets/paper': [red(2, 1.2, 1.05), [21, 65, .3, 45, .85, 1.9]], 'fu_sign/cloth': [red(2, 1.2, 1.1)], 'fu_sign/gold': [[0, 65, .2, 45, .85, 1.9]],
+  'lantern_round/lamp': [red(1, 1.3, 1.1)], 'lantern_round/gold': null, 'lantern_palace/lamp': null, 'censer/paint': null, 'kumquat/gloss': null,
 };
 const s2l = v => v < .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, l2s = v => v < .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055;
 function recolor(name, geos) {

@@ -1,7 +1,7 @@
 // 所有可調的數值都在這裡。距離公尺、時間秒（NET 是毫秒）。
 // 【定】＝使用者決定，不可自行更改；其餘是建議值，可以調。規則說明見 docs/遊戲規格.md
 
-export const VERSION = '4';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
+export const VERSION = '5';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
 
 /** 場地：以原點為中心的正方形，角色中心可走 ±half。blocks 是障礙物（擋人、擋衝撞、擋沖天炮）；h 是畫面用的參考高度 */
 export const ARENA = {
@@ -41,7 +41,7 @@ export const NIAN = {
   cd: [5, 0, 10],    // 【定】衝撞、頂、變澎
   charge: { warn: .55, dist: 9, time: 0.5, width: 2.2 },
   butt: { warn: .18, total: .38, r: 2.4, angle: Math.PI * 0.6 },  // angle 是扇形總張角
-  puff: { time: 1.5, r: 2, h: 3.4, move: 0.55, back: { fly: .9, high: 2 } },   // r、h 是反彈的範圍與高度，move 是期間移動速度倍率，back 是彈回去的鞭炮
+  puff: { time: 1.5, r: 2, h: 3.4, push: [.1, 1.2], move: 0.55, back: { fly: .9, high: 2 } },   // r、h 是反彈的範圍與高度，push 是第幾秒到第幾秒會把 r 內的人彈開（脹開到漏氣前），move 是期間移動速度倍率，back 是彈回去的鞭炮
   safe: 0.6,         // 被炸到後的無敵時間
   cool: { from: 4, step: 0.06, min: 0.5 },   // 超過 from 個一般人後，每人少 step，最低 min
   hpPer: 5,          // 【定】血量＝一般人數×5
@@ -53,6 +53,7 @@ export const KNOCK = {
   charge: { dist: 20, time: 1.3 },   // 【定】被衝撞要飛非常遠（院子寬 26，常會一路飛到牆邊）
   butt: { dist: 9, time: 1.0 },
   reflect: { dist: 4.5, time: 0.6 },
+  puff: { dist: 5, time: 0.8 },      // 被變澎的年獸彈開
 };
 export const WOOL = { pick: 0.95, max: 40, near: 1.4, far: 3 };
 

@@ -5,20 +5,21 @@ import { buildMap } from './map.js';
 import { Human, Nian } from './view_actors.js';
 import { Fx } from './fx.js';
 import { ARENA } from './config.js';
+import { SkyFire } from './sky_fire.js';
 
 const { sin, cos, PI, min, max, abs, atan2, hypot } = Math, clamp = (v, a, b) => min(b, max(a, v)), wrap = a => atan2(sin(a), cos(a)), step = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
-/* 由低到高：像素比上限、陰影、法線貼圖 */
-const LEVELS = [{ dpr: .75, shadow: 0, detail: false }, { dpr: 1, shadow: 0, detail: true }, { dpr: 1.3, shadow: 1024, detail: true }, { dpr: 1.75, shadow: 1024, detail: true }];
+/* 由低到高：像素比上限、陰影、法線貼圖、天空煙火同時幾發 */
+const LEVELS = [{ dpr: .75, shadow: 0, detail: false, fire: 0 }, { dpr: 1, shadow: 0, detail: true, fire: 1 }, { dpr: 1.3, shadow: 1024, detail: true, fire: 2 }, { dpr: 1.75, shadow: 1024, detail: true, fire: 2 }];
 
 export class View {
   constructor(canvas) {
     this.canvas = canvas; this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); this.r.toneMapping = T.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.12; this.r.shadowMap.type = T.PCFShadowMap; this.r.shadowMap.enabled = true; this.r.info.autoReset = false;
-    const s = this.scene = new T.Scene(); s.fog = new T.Fog('#5c4a44', 28, 100); s.background = new T.Color('#1c2230'); this.cam = new T.PerspectiveCamera(56, 1, .15, 240);
-    s.add(new T.HemisphereLight('#ffe4c8', '#94806a', 1.7)); const d = this.sun = new T.DirectionalLight('#ffe3bd', 2.5); d.position.set(-5, 11, 6); d.shadow.mapSize.set(1024, 1024); const c = d.shadow.camera; c.left = c.bottom = -11; c.right = c.top = 11; c.near = 1; c.far = 34; d.shadow.normalBias = .03; d.shadow.bias = -.0006; s.add(d, d.target);
+    const s = this.scene = new T.Scene(); s.fog = new T.Fog('#64403a', 28, 100); s.background = new T.Color('#2a1c2c'); this.cam = new T.PerspectiveCamera(56, 1, .15, 240);
+    s.add(new T.HemisphereLight('#ffdfc6', '#987a66', 1.7)); const d = this.sun = new T.DirectionalLight('#ffe3bd', 2.5); d.position.set(-5, 11, 6); d.shadow.mapSize.set(1024, 1024); const c = d.shadow.camera; c.left = c.bottom = -11; c.right = c.top = 11; c.near = 1; c.far = 34; d.shadow.normalBias = .03; d.shadow.bias = -.0006; s.add(d, d.target);
     this.actors = new Map(); this.camYaw = 0; this.camPos = new T.Vector3(0, 6, 12); this.look = new T.Vector3(0, 1, 0); this.dist = 5; this.snap = true; this.level = 2; this.lock = false; this.ms = 16.7; this.n = 0; this.sum = 0; this.good = 0; this.cap = 3; this.orbit = 0; this.mode = 'menu'; this.follow = null; this.v = new T.Vector3(); this.fr = new T.Frustum(); this.pm = new T.Matrix4(); this.piv = new T.Vector3(); this.side = new T.Vector3(); this.turn = 0; this.prey = null; this.preyT = 0; this.soft = 0; this.sp = new T.Sphere(new T.Vector3(), 2.6);
     canvas.addEventListener('webglcontextlost', e => e.preventDefault()); addEventListener('resize', () => this.resize()); addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200));
   }
-  async load(on) { await loadAll(on); this.map = buildMap(); this.scene.add(this.map); this.fx = new Fx(this.scene); const m = (navigator.deviceMemory || 4), c = navigator.hardwareConcurrency || 4; this.setLevel(m <= 2 || c <= 4 ? 1 : 2); this.resize(); this.r.compile(this.scene, this.cam); }
+  async load(on) { await loadAll(on); this.map = buildMap(); this.scene.add(this.map); this.fx = new Fx(this.scene); this.fire = new SkyFire(this.scene); const m = (navigator.deviceMemory || 4), c = navigator.hardwareConcurrency || 4; this.setLevel(m <= 2 || c <= 4 ? 1 : 2); this.resize(); this.r.compile(this.scene, this.cam); }
   setLevel(i) { i = clamp(i, 0, 3); this.level = i; const L = LEVELS[i], sh = !!L.shadow; if (this.sun.castShadow !== sh) this.sun.castShadow = sh; setDetail(L.detail); if (this.fx) this.fx.low = i < 1; for (const a of this.actors.values()) this.detailOf(a); this.resize(); }
   detailOf(a) { if (a.wool) { const v = LEVELS[this.level].detail ? a.wool.nmap : null; if (a.wool.normalMap !== v) { a.wool.normalMap = v; a.wool.needsUpdate = true; } } }
   resize() { const w = innerWidth, h = innerHeight; this.r.setPixelRatio(min(devicePixelRatio || 1, LEVELS[this.level].dpr)); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.tall = h > w; this.cam.fov = this.tall ? 68 : 54; this.cam.updateProjectionMatrix(); this.offset(); }
@@ -47,6 +48,7 @@ export class View {
     for (const a of L) { const o = this.actors.get(a.id); o.a = a; o.group.position.set(a.x, a.y, a.z); o.yaw += wrap(a.yaw - o.yaw) * (1 - Math.exp(-18 * dt)); o.group.rotation.y = o.yaw; o.update(dt, a, mood?.(a)); sh.push({ x: a.x, y: a.y, z: a.z, r: a.role === 'nian' ? 2.5 + (o.puff || 0) * 2.6 : 1.15 }); }
     this.fx.update(dt, this.cam, frame); this.fx.shadows(sh, frame?.wools);
     if (mode === 'follow' && this.actors.has(me)) { const o = this.actors.get(me); if (o.kind === 'nian') this.chase(dt, o); else this.track(dt, o); } else this.circle(dt, mode, me);
+    this.fire.update(dt, atan2(this.look.x - this.camPos.x, this.look.z - this.camPos.z), LEVELS[this.level].fire, this.map.userData.halo.px.value);
     this.cam.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); for (const o of this.actors.values()) { this.sp.center.copy(o.group.position); this.sp.center.y += 1 + (o.puff || 0); this.sp.radius = 2.6 + (o.puff || 0) * 1.2; o.group.visible = this.fr.intersectsSphere(this.sp); }
   }
   /** 一般人的鏡頭要對準哪隻年獸：最近的活年獸。別隻要明顯更近才換，換過 1 秒內不再換，兩隻差不多近時才不會來回跳 */
@@ -94,7 +96,7 @@ export class View {
   /** 從 p 往 (bx,bz) 這一段有沒有被香爐擋住 */
   block(p, bx, bz) { const n = Math.ceil(hypot(bx, bz) / .8); for (const b of ARENA.blocks) if ((b.h || 1) > 1.2) for (let i = 1; i <= n; i++) if (abs(p.x + bx * i / n - b.x) < b.hx && abs(p.z + bz * i / n - b.z) < b.hz) return 1; return 0; }
   /** 0 北 1 西 2 南 3 東：鏡頭到了那面房屋的簷下或外側就整面不畫 */
-  hideWalls() { const S = this.map.userData.sides, p = this.camPos, L = ARENA.half - .05, h = [p.z < -L, p.x < -L, p.z > L, p.x > L]; for (let i = 0; i < 4; i++) for (const m of S[i]) m.visible = !h[i]; }
+  hideWalls() { const S = this.map.userData.sides, O = this.map.userData.halo, p = this.camPos, L = ARENA.half - .05, h = [p.z < -L, p.x < -L, p.z > L, p.x > L]; for (let i = 0; i < 4; i++) { for (const m of S[i]) m.visible = !h[i]; O.on[i] = h[i] ? 0 : 1; } const up = p.y < 7.3; O.on[6] = up ? 1 : 0; for (const m of this.map.userData.high) m.visible = up; O.px.value = this.r.domElement.height * this.cam.projectionMatrix.elements[5] / 2; }
   apply() { this.hideWalls(); const s = this.fx.shake * this.fx.shake * .22; this.cam.position.copy(this.camPos); if (s > 0) { const t = this.fx.t * 60; this.cam.position.x += sin(t * 1.3) * s; this.cam.position.y += sin(t * 1.7) * s; } this.cam.lookAt(this.look); this.sun.target.position.set(this.look.x, 0, this.look.z); this.sun.position.set(this.look.x - 5, 11, this.look.z + 6); }
   /** 選單、旁觀、結算用的環繞鏡頭 */
   circle(dt, mode, me) {

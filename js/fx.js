@@ -6,7 +6,7 @@ import { ARENA, HUMAN, NIAN } from './config.js';
 import { pose } from './sim.js';
 
 const { sin, cos, PI, random, min, max } = Math, R = (a, b) => a + random() * (b - a), pick = a => a[random() * a.length | 0];
-const M = new T.Matrix4(), Q = new T.Quaternion(), Q2 = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), C = new T.Color(), E = new T.Euler(), Y = new T.Vector3(0, 1, 0), Z = new T.Vector3(0, 0, 1);
+const M = new T.Matrix4(), Q = new T.Quaternion(), Q2 = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), C = new T.Color(), C2 = new T.Color(), E = new T.Euler(), Y = new T.Vector3(0, 1, 0), Z = new T.Vector3(0, 0, 1);
 
 class Pool {
   /** mode：'face' 永遠面向鏡頭、'flat' 貼地、'free' 自由旋轉；dim＝加法混色用變黑淡出、fade＝一般混色用透明度淡出（材質要經過 faded()） */
@@ -52,13 +52,13 @@ function rocket() {
 function tuft() { const L = []; for (const [x, y, z, r] of [[0, 0, 0, .2], [.18, .03, .05, .14], [-.17, .02, -.04, .15], [.04, .06, .16, .13], [-.03, .05, -.17, .12]]) L.push(new T.IcosahedronGeometry(r, 1).scale(1, .72, 1).translate(x, y, z)); const g = mergeGeometries(L); return { geo: paint(g, '#ffffff', .3), mat: new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }) }; }
 export const prop = n => made[n] ||= { cracker, rocket, tuft }[n]();
 
-/** 大紅拖尾：比鞭炮深一點、半透明，才看得出鞭炮的輪廓。每個鞭炮一條連續的帶子，面向鏡頭，尾巴漸漸變細變透明；鞭炮沒了還會留一下 */
+/** 白色拖尾：每個鞭炮一條連續的帶子，面向鏡頭，尾巴漸漸變細變透明；鞭炮沒了還會留一下 */
 class Trails {
-  constructor(scene, cap = 26, N = 44) {
-    this.cap = cap; this.N = N; this.life = .62; this.L = Array.from({ length: cap }, () => ({ id: null, p: new Float32Array(N * 4), n: 0, live: false })); const g = this.g = new T.BufferGeometry(), idx = [];
+  constructor(scene, cap = 26, N = 58) {
+    this.cap = cap; this.N = N; this.life = .78; this.L = Array.from({ length: cap }, () => ({ id: null, p: new Float32Array(N * 4), n: 0, live: false })); const g = this.g = new T.BufferGeometry(), idx = [];
     for (let k = 0; k < cap; k++) for (let i = 0; i < N - 1; i++) { const a = (k * N + i) * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
     g.setIndex(idx); this.pos = new T.BufferAttribute(new Float32Array(cap * N * 6), 3).setUsage(T.DynamicDrawUsage); this.uv = new T.BufferAttribute(new Float32Array(cap * N * 4), 2).setUsage(T.DynamicDrawUsage); g.setAttribute('position', this.pos); g.setAttribute('uv', this.uv);
-    this.m = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 u;void main(){float e=smoothstep(1.,.35,abs(u.x));gl_FragColor=vec4(.6,0.,.006,e*u.y*.8);
+    this.m = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 u;void main(){float e=smoothstep(1.,.35,abs(u.x));gl_FragColor=vec4(vec3(1.),e*u.y*.95);
 #include <colorspace_fragment>
 }` })); this.m.name = 'trail'; this.m.frustumCulled = false; this.m.renderOrder = 3; this.m.visible = false; scene.add(this.m); this.a = new T.Vector3(); this.b = new T.Vector3();
   }
@@ -82,14 +82,14 @@ class Trails {
   clear() { for (const s of this.L) { s.id = null; s.n = 0; s.live = false; } this.m.visible = false; }
 }
 
-/** 大紅色特效的材質：加法混色疊在暖色地板上會變粉橘白，所以用一般混色，也不吃燈光和色調映射 */
+/** 火光的材質：加法混色疊在亮的地板或紅色背景上會糊成一片，所以用一般混色，也不吃燈光和色調映射 */
 const faded = o => { const m = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false, ...o }); m.onBeforeCompile = s => { s.vertexShader = 'attribute float fade;varying float vFade;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade=fade;'); s.fragmentShader = 'varying float vFade;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'diffuseColor.a*=vFade;\n#include <opaque_fragment>'); }; m.customProgramCacheKey = () => 'fade'; return m; };
-/** 爆開的直線火花：往上半球放射的細長尖刺。要像煙火，不要像液體噴濺 */
-function rays(n = 26) { const L = []; for (let i = 0; i < n; i++) { const h = .06 + .9 * ((i * .618) % 1), a = i * 2.4, l = i % 3 ? .5 : .72, g = new T.ConeGeometry(.022, l, 4).translate(0, .38 + l / 2, 0); L.push(g.applyQuaternion(Q.setFromUnitVectors(Y, V.set(cos(a) * Math.sqrt(1 - h * h), h, sin(a) * Math.sqrt(1 - h * h))))); } return mergeGeometries(L); }
+/** 爆開的直線火花：往上半球放射的細長尖刺，根部亮黃、尖端橘 */
+function rays(n = 26) { const L = []; for (let i = 0; i < n; i++) { const h = .06 + .9 * ((i * .618) % 1), a = i * 2.4, l = i % 3 ? .5 : .72, g = new T.ConeGeometry(.022, l, 4).translate(0, .38 + l / 2, 0); { const q = g.attributes.position, a = new Float32Array(q.count * 3); for (let j = 0; j < q.count; j++) { const k = min(1, max(0, (q.getY(j) - .38) / l)); C.set('#fff3b8').lerp(C2.set('#ff8a10'), k); a.set([C.r, C.g, C.b], j * 3); } g.setAttribute('color', new T.BufferAttribute(a, 3)); } L.push(g.applyQuaternion(Q.setFromUnitVectors(Y, V.set(cos(a) * Math.sqrt(1 - h * h), h, sin(a) * Math.sqrt(1 - h * h))))); } return mergeGeometries(L); }
 /** 四角星，火星用 */
 function starTex(s = 64) { const c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d'), m = s / 2; g.fillStyle = '#fff'; g.beginPath(); for (let i = 0; i < 8; i++) { const r = i % 2 ? m * .24 : m * .96, a = i * PI / 4; g.lineTo(m + sin(a) * r, m - cos(a) * r); } g.fill(); return new T.CanvasTexture(c); }
-/** 把模型整個塗成深淺不同的大紅，看得出一片一片 */
-const redden = g => { g = g.clone(); const n = g.attributes.normal, a = new Float32Array(n.count * 3); for (let i = 0; i < n.count; i++) { a[i * 3] = .62 + .38 * Math.abs(n.getY(i) * .6 + n.getX(i) * .5); a[i * 3 + 1] = 0; a[i * 3 + 2] = .004; } g.setAttribute('color', new T.BufferAttribute(a, 3)); return g; };
+/** 紙屑模型換成鞭炮屑的顏色：藍→紅（只佔一小部分）、紫→橘、綠→白，其他→金 */
+const shreds = g => { g = g.clone(); const c = g.attributes.color, n = g.attributes.normal, a = new Float32Array(c.count * 3); for (let i = 0; i < c.count; i++) { const r = c.getX(i), e = c.getY(i), b = c.getZ(i), k = .72 + .28 * Math.abs(n.getY(i) * .6 + n.getX(i) * .5); C.set(b > r && b > e ? r < .15 ? '#e8141a' : '#ff8a18' : e > r ? '#fff6e0' : '#ffc23a'); a.set([C.r * k, C.g * k, C.b * k], i * 3); } g.setAttribute('color', new T.BufferAttribute(a, 3)); return g; };
 
 /** 每幀重新填的實例（飛行物、羊毛、腳下陰影） */
 class Fill { constructor(scene, geo, mat, cap, order = 0) { this.m = new T.InstancedMesh(geo, mat, cap); this.m.frustumCulled = false; this.m.renderOrder = order; this.m.instanceMatrix.setUsage(T.DynamicDrawUsage); this.cap = cap; this.begin(); scene.add(this.m); } begin() { this.n = 0; } put(m) { if (this.n < this.cap) this.m.setMatrixAt(this.n++, m); } end() { this.m.count = this.n; this.m.visible = this.n > 0; this.m.instanceMatrix.needsUpdate = true; } }
@@ -126,17 +126,17 @@ float al=.7+.18*fill+.12*s;al=max(al,edge*.95);gl_FragColor=vec4(c,al);
   }
 }
 
-const PAPER = ['#ff0010', '#f0000e', '#d8000c', '#b80010'], HOT = ['#ff0010', '#ff1408', '#e6000c'], FW = ['peony', 'willow', 'palm', 'ring', 'burst', 'heart'];
+const PAPER = ['#e8141a', '#ffc23a', '#ffc23a', '#ff9320', '#ff9320', '#fff6e0'], HOT = ['#fff6c8', '#ffe04a', '#ffc21e', '#ff9a14'], FW = ['peony', 'willow', 'palm', 'ring', 'burst', 'heart'];
 export class Fx {
   constructor(scene) {
     this.scene = scene; this.t = 0; this.shake = 0; this.show = []; this.st = new Map(); const add = new T.MeshBasicMaterial({ vertexColors: true, blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false }), P = (n, mat, cap, o) => new Pool(scene, one(n), mat, cap, o); this.P = {}; const p = this.P;
     p.smoke = P('fx_smoke_puff', MAT.puff, 70); p.foot = P('fx_dust_foot', MAT.puff, 36); p.trail = P('fx_dust_trail', MAT.puff, 10); p.wool1 = P('fx_wool_burst_1', MAT.wool, 5); p.wool2 = P('fx_wool_burst_2', MAT.wool, 5); p.wool3 = P('fx_wool_burst_3', MAT.wool, 5);
-    p.spark = P('fx_spark_spray', add, 24, { dim: true }); p.confetti = new Pool(scene, redden(one('fx_confetti')), new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 10); p.rspark = new Pool(scene, redden(rays()), faded({ vertexColors: true, side: T.DoubleSide }), 24, { fade: true, order: 5 }); p.lines = P('fx_speed_lines', add, 12, { dim: true }); p.tunnel = P('fx_speed_tunnel', add, 6, { dim: true });
+    p.spark = P('fx_spark_spray', add, 24, { dim: true }); p.confetti = new Pool(scene, shreds(one('fx_confetti')), new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 10); p.rspark = new Pool(scene, rays(), faded({ vertexColors: true, side: T.DoubleSide }), 24, { fade: true, order: 5 }); p.lines = P('fx_speed_lines', add, 12, { dim: true }); p.tunnel = P('fx_speed_tunnel', add, 6, { dim: true });
     for (let i = 1; i < 4; i++) p['wind' + i] = P('fx_wind_dash_' + i, add, 12, { dim: true }); for (const n of FW) p[n] = P('fx_fw_' + n, add, 8, { dim: true });
     const quad = new T.PlaneGeometry(1, 1), glow = new T.MeshBasicMaterial({ map: radial([[0, '#fff'], [.25, 'rgba(255,235,200,.85)'], [.6, 'rgba(255,170,90,.25)'], [1, 'rgba(0,0,0,0)']]), blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
     const ring = new T.MeshBasicMaterial({ map: radial([[0, 'rgba(0,0,0,0)'], [.62, 'rgba(0,0,0,0)'], [.84, '#fff'], [.94, 'rgba(255,190,120,.5)'], [1, 'rgba(0,0,0,0)']]), blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
     p.glow = new Pool(scene, quad, glow, 150, { mode: 'face', dim: true, order: 4 }); p.ring = new Pool(scene, quad.clone().rotateX(-PI / 2), ring, 16, { dim: true, order: 3 });
-    p.rglow = new Pool(scene, quad, faded({ map: radial([[0, 'rgba(255,255,255,1)'], [.35, 'rgba(255,255,255,.92)'], [.7, 'rgba(255,255,255,.4)'], [1, 'rgba(255,255,255,0)']]) }), 170, { mode: 'face', fade: true, order: 4 });
+    p.rglow = new Pool(scene, quad, faded({ map: radial([[0, '#fffef4'], [.2, '#fff6b8'], [.42, 'rgba(255,214,64,.97)'], [.66, 'rgba(255,146,24,.72)'], [.85, 'rgba(250,104,10,.24)'], [1, 'rgba(240,90,0,0)']]) }), 170, { mode: 'face', fade: true, order: 4 });   // 白熱核心→亮黃→橘
     p.rstar = new Pool(scene, quad, faded({ map: starTex() }), 170, { mode: 'face', fade: true, order: 5 });
     p.rring = new Pool(scene, quad.clone().rotateX(-PI / 2), faded({ map: radial([[0, 'rgba(255,255,255,0)'], [.6, 'rgba(255,255,255,.12)'], [.82, 'rgba(255,255,255,1)'], [.93, 'rgba(255,255,255,.9)'], [1, 'rgba(255,255,255,0)']]) }), 14, { fade: true, order: 3 });
     const paper = new T.PlaneGeometry(.11, .15); p.paper = new Pool(scene, paper, new T.MeshBasicMaterial({ side: T.DoubleSide, toneMapped: false }), 420);
@@ -155,19 +155,20 @@ return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(
   }
   n(k) { return this.low ? Math.ceil(k * .5) : k; }
   scraps(x, y, z, n, v = 5, up = 5) { for (let i = this.n(n); i--;) { const a = R(0, 2 * PI), s = R(.3, 1) * v; this.P.paper.add(x, y, z, { vx: sin(a) * s, vz: cos(a) * s, vy: R(.4, 1) * up, g: 6.5, drag: 1.7, s0: R(.8, 1.5), life: R(1.4, 2.6), hold: .75, color: pick(PAPER), rx: R(0, 6), ry: R(0, 6), wx: R(-12, 12), wy: R(-9, 9), wz: R(-12, 12), floor: .03, pop: .05 }); } }
-  /** 鞭炮、沖天炮爆炸：火光、衝擊波、火星、紙屑全部大紅；淡色的煙晚一點才冒，不蓋掉紅色 */
+  /** 鞭炮、沖天炮爆炸：白熱閃光→幾團往外翻的黃橘火球→火星和紙屑，外緣的煙晚一點冒出來 */
   boom(x, y, z, r = 1.8) {
-    const p = this.P; y = max(.35, y); p.rglow.add(x, y + 1.1, z, { s0: 1, s1: r * 2.5, life: .4, color: '#d8000c', pop: .4, hold: .35 }); p.rglow.add(x, y + .7, z, { s0: .8, s1: r * 1.5, life: .34, color: '#ff0a10', pop: .35, hold: .5 }); p.rring.add(x, .07, z, { s0: .5, s1: r * 2.7, life: .5, color: '#ff0010', pop: .8, hold: .4 });
-    for (let i = 0; i < 4; i++) p.rspark.add(x, y + .2, z, { s0: .6, s1: r * R(.95, 1.35), life: R(.34, .52), color: '#ffffff', ry: R(0, 6), rx: R(-.5, .5), pop: .5, hold: .5 }); p.confetti.add(x, y + .4, z, { s0: .4, s1: r * .85, vy: 1.6, g: 3, life: .8, ry: R(0, 6), wy: 2, hold: .45 });
-    for (let i = this.n(16); i--;) { const a = R(0, 2 * PI), v = R(3, 8); p.rstar.add(x, y + .4, z, { rz: R(0, 6), wz: R(-9, 9), vx: sin(a) * v, vz: cos(a) * v, vy: R(1, 6), g: 9, drag: 1, s0: .7, s1: .4, life: R(.45, .8), color: pick(HOT), hold: .6 }); }
-    for (let i = this.n(5); i--;) { const a = R(0, 2 * PI), v = R(1.2, 2.6); p.smoke.add(x + sin(a) * .5, y + R(0, .4), z + cos(a) * .5, { delay: .2, vx: sin(a) * v, vz: cos(a) * v, vy: R(.4, 1.8), drag: 2, s0: .3, s1: R(.6, 1), life: R(.5, .85), ry: R(0, 6), wy: R(-1, 1), hold: .3, color: '#ffe6dc' }); } this.scraps(x, y + .3, z, 38);
+    const p = this.P; y = max(.35, y); p.glow.add(x, y + 1.5, z, { s0: 1.5, s1: r * 2.7, life: .22, color: '#ffe0a0', k: 1.6, pop: .4, hold: .15 }); p.rglow.add(x, y + 1.05, z, { s0: 1.2, s1: r * 1.8, life: .4, pop: .25, hold: .5 }); p.rring.add(x, .07, z, { s0: .5, s1: r * 2.7, life: .42, color: '#ffc640', pop: .85, hold: .3 });
+    for (let i = this.n(9), n = i, a0 = R(0, 6); i--;) { const a = a0 + i / n * 2 * PI, v = R(2.4, 4.6) * r / 1.8; p.rglow.add(x + sin(a) * .25, y + R(.2, .7), z + cos(a) * .25, { vx: sin(a) * v, vz: cos(a) * v, vy: R(.8, 3.6), drag: 3, s0: .5, s1: r * R(.6, .95), life: R(.4, .62), color: pick(['#ffffff', '#ffe9c0', '#ffd49a']), pop: .4, hold: .4 }); }
+    for (let i = 0; i < 4; i++) p.rspark.add(x, y + .2, z, { s0: .6, s1: r * R(.95, 1.35), life: R(.3, .46), color: '#ffffff', ry: R(0, 6), rx: R(-.5, .5), pop: .5, hold: .5 }); p.confetti.add(x, y + .4, z, { s0: .4, s1: r * .85, vy: 1.6, g: 3, life: .8, ry: R(0, 6), wy: 2, hold: .45 });
+    for (let i = this.n(18); i--;) { const a = R(0, 2 * PI), v = R(3, 8); p.rstar.add(x, y + .4, z, { rz: R(0, 6), wz: R(-9, 9), vx: sin(a) * v, vz: cos(a) * v, vy: R(1, 6), g: 9, drag: 1, s0: .6, s1: .3, life: R(.45, .8), color: pick(HOT), hold: .6 }); }
+    for (let i = this.n(8), n = i; i--;) { const a = i / n * 2 * PI + R(-.3, .3), v = R(1.4, 3); p.smoke.add(x + sin(a) * .8, y + R(.1, .6), z + cos(a) * .8, { delay: R(.12, .24), vx: sin(a) * v, vz: cos(a) * v, vy: R(.6, 2), drag: 2, s0: .35, s1: R(.75, 1.2), life: R(.6, .95), ry: R(0, 6), wy: R(-1, 1), hold: .3, color: pick(['#ffe9d2', '#e8dccf', '#cfc4ba']) }); } this.scraps(x, y + .3, z, 38);
   }
   wool(x, y, z) { const p = this.P, ry = R(0, 6); p.wool1.add(x, y, z, { s0: 1, s1: 1.5, life: .13, hold: 1, ry }); p.wool2.add(x, y, z, { delay: .11, s0: 1.1, s1: 1.7, life: .26, hold: 1, ry }); p.wool3.add(x, y, z, { delay: .35, s0: 1.5, s1: 1.9, vy: .4, g: 3.4, life: .85, hold: .35, ry }); }
   hitStar(x, y, z) { const p = this.P; p.glow.add(x, y, z, { s0: .5, s1: 2.6, life: .22, color: '#ffe0a0', k: 1.7, hold: .2 }); p.spark.add(x, y, z, { s0: .4, s1: 1.5, life: .3, color: '#ffe7a8', k: 1.6, ry: R(0, 6), hold: .4 }); for (let i = 0; i < 4; i++) p.foot.add(x + R(-.4, .4), .05, z + R(-.4, .4), { s0: 1, s1: 2.6, life: .5, ry: R(0, 6), color: '#ffdcc0' }); }
   /** 跟著角色跑的風：get() 回傳角色目前位置 */
   wind(get, big) { const p = this.P, f = q => { const a = get(); if (a) { q.x = a.x; q.z = a.z; q.ry = a.yaw; } }, a = get(); if (!a) return; const k = big ? 1.2 : .62; [1, 2, 3].forEach((i, n) => p['wind' + i].add(a.x, .1, a.z, { delay: n * (big ? .16 : .08), life: big ? .24 : .15, s0: k, ry: a.yaw, follow: f, color: '#ff7436', k: big ? .8 : .5, hold: .5 })); p.lines.add(a.x, .1, a.z, { life: big ? .6 : .32, s0: k * 1.2, s1: k * 1.7, ry: a.yaw, follow: f, color: '#ff9650', k: .9 }); if (big) p.tunnel.add(a.x, 1, a.z, { life: .5, s0: 1.2, s1: 1.7, ry: a.yaw, follow: q => { f(q); q.rz += .1; }, color: '#ff9c4a', k: .8 }); }
   reflect(x, y, z) { const p = this.P; p.ring.add(x, y, z, { s0: .6, s1: 3.6, life: .35, color: '#ffe08a', k: 1.6, rx: R(-.6, .6), rz: R(-.6, .6) }); p.glow.add(x, y, z, { s0: 1, s1: 3, life: .25, color: '#fff0b0', k: 1.7 }); p.spark.add(x, y, z, { s0: .5, s1: 1.8, life: .35, color: '#fff0b8', k: 1.6, ry: R(0, 6) }); }
-  rocketLaunch(x, z, yaw) { const p = this.P, s = sin(yaw), c = cos(yaw); for (let i = this.n(10); i--;) { const e = i % 2 ? 1 : -1, v = R(2, 5), b = R(0, 2.5); p.smoke.add(x + c * e * .4, .5, z - s * e * .4, { vx: c * e * v - s * b, vz: -s * e * v - c * b, vy: R(-.2, .9), drag: 2.4, s0: .35, s1: R(.7, 1.1), life: R(.35, .6), ry: R(0, 6), color: '#fff0dc' }); } p.rglow.add(x + s * .5, 1, z + c * .5, { s0: 1, s1: 3, life: .24, color: '#ff0a10', hold: .3 }); p.rspark.add(x - s * .2, 1, z - c * .2, { s0: .5, s1: 1.3, life: .26, color: '#ffffff', ry: yaw, rx: -PI / 2, hold: .4 }); p.rring.add(x, .07, z, { s0: .5, s1: 3.6, life: .34, color: '#ff0010', hold: .3 }); }
+  rocketLaunch(x, z, yaw) { const p = this.P, s = sin(yaw), c = cos(yaw); for (let i = this.n(10); i--;) { const e = i % 2 ? 1 : -1, v = R(2, 5), b = R(0, 2.5); p.smoke.add(x + c * e * .4, .5, z - s * e * .4, { vx: c * e * v - s * b, vz: -s * e * v - c * b, vy: R(-.2, .9), drag: 2.4, s0: .35, s1: R(.7, 1.1), life: R(.35, .6), ry: R(0, 6), color: '#fff0dc' }); } p.rglow.add(x + s * .5, 1, z + c * .5, { s0: 1, s1: 3, life: .24, hold: .3 }); p.rspark.add(x - s * .2, 1, z - c * .2, { s0: .5, s1: 1.3, life: .26, color: '#ffffff', ry: yaw, rx: -PI / 2, hold: .4 }); p.rring.add(x, .07, z, { s0: .5, s1: 3.6, life: .34, color: '#ffc640', hold: .3 }); }
   /** 變澎的一圈羊毛：360 度往外噴，飛遠再慢慢飄下來。只是特效，撿不到 */
   woolRing(x, z) {
     const p = this.P, n = this.n(52), a0 = R(0, 6); for (let i = 0; i < n; i++) { const a = a0 + (i + R(-.4, .4)) / n * 2 * PI, far = i % 3, v = far ? R(12, 17) : R(6, 10), s = R(.9, 1.7); p.tuft.add(x + sin(a) * 1.3, R(.7, 2.4), z + cos(a) * 1.3, { vx: sin(a) * v, vz: cos(a) * v, vy: far ? R(1, 3.2) : R(3.5, 6), g: far ? 2.1 : 3.4, drag: 2.3, s0: s * .5, s1: s, life: R(1.2, 2.1), hold: .6, pop: .12, floor: .08, rx: R(0, 6), ry: R(0, 6), wx: R(-7, 7), wy: R(-5, 5), wz: R(-7, 7) }); }
@@ -196,8 +197,8 @@ return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(
         if (s.kind === 'cracker') { Q.setFromEuler(E.set(this.t * 18 + s.id, Math.atan2(s.dx, s.dz) + .5, 0, 'YXZ')); this.cr.put(M.compose(V, Q, S.setScalar(3.4))); this.trail.push(s.id, s.x, s.y, s.z, this.t); }   // 往前翻跟斗，一圈約 0.35 秒，落地前轉三圈多；轉軸斜一點，背後看也看得出在轉
         else { Q.setFromUnitVectors(Y, V.set(s.dx, s.dy, s.dz).normalize()); Q.multiply(Q2.setFromAxisAngle(Y, this.t * 16)); V.set(s.x - s.dx * .5, s.y - s.dy * .5, s.z - s.dz * .5); this.ro.put(M.compose(V, Q, S.setScalar(1.7))); }
         // 尾跡：依時間間隔放，不受幀率影響
-        const k = s.kind + s.id; let t = (this.last.get(k) ?? .03) - dt, guard = 0; while (t <= 0 && guard++ < 3) { t += .03; const b = guard * .3; if (s.kind === 'cracker') { p.rstar.add(s.x + R(-.12, .12), s.y + R(-.12, .12), s.z + R(-.12, .12), { vx: R(-.8, .8), vy: R(-.8, .8), vz: R(-.8, .8), s0: .42, s1: .2, life: .32, color: pick(HOT), hold: .3, rz: R(0, 6) }); continue; }
-          const e = 1.15 + b; p.rglow.add(s.x - s.dx * e + R(-.1, .1), s.y - s.dy * e + R(-.1, .1), s.z - s.dz * e + R(-.1, .1), { vx: -s.dx * 3 + R(-.9, .9), vy: R(-.9, .9), vz: -s.dz * 3 + R(-.9, .9), s0: 1.35, s1: .5, life: .34, color: pick(HOT), hold: .35 }); if (random() < .5) p.rstar.add(s.x - s.dx * e, s.y, s.z - s.dz * e, { vx: R(-2.5, 2.5), vy: R(-1, 2.5), vz: R(-2.5, 2.5), g: 4, s0: .5, s1: .25, life: .4, color: pick(HOT), hold: .4, rz: R(0, 6) }); if (random() < .25) p.smoke.add(s.x - s.dx * (e + 1.6), s.y + .25, s.z - s.dz * (e + 1.6), { vx: R(-.6, .6), vz: R(-.6, .6), vy: R(.1, .7), s0: .3, s1: R(.6, .95), life: R(.3, .55), color: '#fff0dc', ry: R(0, 6), hold: .2 }); } this.last.set(k, t);
+        const k = s.kind + s.id; let t = (this.last.get(k) ?? .03) - dt, guard = 0; while (t <= 0 && guard++ < 3) { t += .03; const b = guard * .3; if (s.kind === 'cracker') { p.rstar.add(s.x + R(-.12, .12), s.y + R(-.12, .12), s.z + R(-.12, .12), { vx: R(-.8, .8), vy: R(-.8, .8), vz: R(-.8, .8), s0: .36, s1: .16, life: .32, color: pick(HOT), hold: .3, rz: R(0, 6) }); continue; }
+          const e = 1.15 + b; p.rglow.add(s.x - s.dx * (e + .33), s.y, s.z - s.dz * (e + .33), { vx: -s.dx * 2, vz: -s.dz * 2, s0: 1.1, s1: .4, life: .24, hold: .3 }); p.rglow.add(s.x - s.dx * e + R(-.1, .1), s.y - s.dy * e + R(-.1, .1), s.z - s.dz * e + R(-.1, .1), { vx: -s.dx * 3 + R(-.9, .9), vy: R(-.9, .9), vz: -s.dz * 3 + R(-.9, .9), s0: 1.4, s1: .5, life: .3, color: pick(['#ffffff', '#ffdfa8', '#ffc98a']), hold: .35 }); if (random() < .5) p.rstar.add(s.x - s.dx * e, s.y, s.z - s.dz * e, { vx: R(-2.5, 2.5), vy: R(-1, 2.5), vz: R(-2.5, 2.5), g: 4, s0: .5, s1: .25, life: .4, color: pick(HOT), hold: .4, rz: R(0, 6) }); if (random() < .5) p.smoke.add(s.x - s.dx * (e + 1.6), s.y + .25, s.z - s.dz * (e + 1.6), { vx: R(-.6, .6), vz: R(-.6, .6), vy: R(.1, .7), s0: .3, s1: R(.65, 1.05), life: R(.4, .7), color: '#ffffff', ry: R(0, 6), hold: .2 }); } this.last.set(k, t);
       }
       // 被撞飛很遠的人：火花與煙的拖尾、撞牆、落地
       for (const a of f.actors) {

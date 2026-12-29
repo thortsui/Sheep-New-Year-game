@@ -1,17 +1,17 @@
-// 方形四合院：四面房屋圍著院子。所有靜態物件依材質合併，整個場景只要十幾次繪製。
+// 方形四合院：四面房屋圍著院子，掛滿年節裝飾。所有靜態物件依材質合併，裝飾也併進去，不另外增加繪製次數。
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { get, MAT } from './view_assets.js';
 import { ARENA } from './config.js';
 
-const GLOW = new T.Color('#ffb469');
+const GLOW = new T.Color('#ff9f5c');
 const rnd = (s => () => (s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0, (s >>> 0) / 4294967296))(20271);
 
 export function buildMap() {
-  const root = new T.Group(), H = ARENA.half, W = H + .95, by = {}, lamps = [];
+  const root = new T.Group(), H = ARENA.half, W = H + .95, by = {}, lamps = [], glows = [], FLAG = ['#c4200f', '#e8a640', '#1f7a6c', '#f2e2bc', '#2f6fa8', '#d9662a'];
   const M = new T.Matrix4(), Q = new T.Quaternion(), P = new T.Vector3(), S = new T.Vector3(), up = new T.Vector3(0, 1, 0);
   const mtx = (x, y, z, ry = 0, s = 1) => new T.Matrix4().compose(P.set(x, y, z), Q.setFromAxisAngle(up, ry), typeof s === 'number' ? S.set(s, s, s) : S.set(...s));
-  let group = 4; // 0～3 四面房屋（鏡頭退到外面時整面隱藏）、4 院內、5 牆外樓閣
+  let group = 4; // 0～3 四面房屋（鏡頭退到外面時整面隱藏）、4 院內、5 牆外樓閣、6 跨院子的高空燈串（鏡頭升到那麼高時隱藏）
   const add = (mat, g) => (by[(mat === 'paper' || mat === 'cloth' ? 'paint' : mat) + '|' + group] ||= []).push(g);
   const put = (name, m, tint) => { const L = get(name); for (const k in L.geos) { const g = L.geos[k].clone().applyMatrix4(m); if (tint?.[k]) { const c = g.attributes.color, t = new T.Color(tint[k]); for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * t.r, c.getY(i) * t.g, c.getZ(i) * t.b); } add(k, g); } };
   const box = (mat, col, w, h, d, m) => { const g = new T.BoxGeometry(w, h, d), n = g.attributes.position.count, c = new T.Color(col), a = new Float32Array(n * 3), uv = g.attributes.uv, p = g.attributes.position, nn = g.attributes.normal; for (let i = 0; i < n; i++) { a.set([c.r, c.g, c.b], i * 3); const y = Math.abs(nn.getY(i)) > .5; uv.setXY(i, (Math.abs(nn.getX(i)) > .5 ? p.getZ(i) : p.getX(i)) * .5, (y ? p.getZ(i) : p.getY(i)) * .5); } g.setAttribute('color', new T.BufferAttribute(a, 3)); add(mat, g.applyMatrix4(m)); };
@@ -27,9 +27,9 @@ export function buildMap() {
     for (const x of [-13.2, -9, -5, -1.75, 1.75, 5, 9, 13.2]) put('he_post', at(x, .1, .5, 0, [1, 1.04, 1]));
     // 台基：內緣就是可走範圍的邊
     box('stone', '#857562', W * 2, .1, .8, at(0, .05, .4)); box('stone', '#ab987c', W * 2, .13, .16, at(0, .065, .82));
-    // 簷下：木色橫樑、藍綠彩繪、金線
-    box('paint', '#84643e', W * 2, .3, .2, at(0, 3.1, .5)); box('gold', '#e8a640', W * 2, .05, .24, at(0, 3.25, .5)); box('paint', '#1f6a62', W * 2, .55, .1, at(0, 3.25, .06)); box('gold', '#e8a640', W * 2, .05, .14, at(0, 3.02, .07));
-    for (let i = -6; i <= 6; i++) box('paint', i % 2 ? '#d8c79c' : '#d98a34', .9, .26, .12, at(i * 2, 3.25, .07));
+    // 簷下：朱漆橫樑、藍綠彩繪、金線
+    box('paint', '#a5281a', W * 2, .3, .2, at(0, 3.1, .5)); box('gold', '#e8a640', W * 2, .05, .24, at(0, 3.25, .5)); box('paint', '#1f6a62', W * 2, .55, .1, at(0, 3.25, .06)); box('gold', '#e8a640', W * 2, .05, .14, at(0, 3.02, .07));
+    for (let i = -6; i <= 6; i++) box('paint', i % 2 ? '#c23a24' : '#d98a34', .9, .26, .12, at(i * 2, 3.25, .07));
     roof(F, eave, eaveY, roofL, W);
     // 倒福與花盆
     for (const x of [-8, 8]) put('fu_sign', at(x, 1.25, .2, 0, 1.9));
@@ -38,6 +38,7 @@ export function buildMap() {
     // 燈籠：簷下一排、門口一對大宮燈
     for (const x of [-11, -7, -3.4, 3.4, 7, 11]) lamps.push(at(x, 2.02, .8, rnd() * 6, 2.05)); for (const m of lamps.slice(-6)) put('lantern_round', m);
     for (const x of [-1.42, 1.42]) put('lantern_palace', at(x, 1.72, .62, .5, 2.2));
+    dress(at);
   }
   group = 4;
   // 四個角落斜拉的燈籠串
@@ -46,6 +47,9 @@ export function buildMap() {
     const pt = t => new T.Vector3().lerpVectors(a, b, t).add(new T.Vector3(0, 1.0 - Math.sin(t * Math.PI) * .75, 0)).applyMatrix4(R);
     for (let i = 0; i < 16; i++) wire.push(pt(i / 16), pt((i + 1) / 16)); for (let i = 1; i < 7; i++) { const p = pt(i / 7); const m = mtx(p.x, p.y - .8, p.z, i, 1.65); lamps.push(m); put('lantern_round', m); }
   }
+  // 跨院子的高空燈串：比鏡頭高，只出現在畫面上緣和遠處，不會擋到人
+  group = 6; for (const r of [0, Math.PI / 2]) for (const o of [-10, -5.5, 5.5, 10]) garland(new T.Matrix4().makeRotationY(r), [-W - 3.8, 9, o], [W + 3.8, 9, o], .85, 15, 1.15);
+  group = 4;
   root.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(wire), new T.LineBasicMaterial({ color: '#2a2622' })));
 
   // 院內障礙物：位置與大小完全照 ARENA.blocks
@@ -66,17 +70,59 @@ export function buildMap() {
 
   // 燈籠的暖光直接烤進頂點色，不用點光源
   const LP = lamps.map(m => new T.Vector3().setFromMatrixPosition(m)).filter(p => p.y < 3), v = new T.Vector3(), near = [];
-  root.userData.sides = [[], [], [], []];
+  root.userData.sides = [[], [], [], []]; root.userData.high = [];
   for (const key in by) {
     const [k, grp] = key.split('|'), g = mergeGeometries(by[key]); by[key].forEach(x => x.dispose()); const p = g.attributes.position, c = g.attributes.color;
     if (grp === '5') for (let i = 0; i < p.count; i++) c.setXYZ(i, c.getX(i) * .66, c.getY(i) * .66, c.getZ(i) * .74);
-    else if (k !== 'glow' && k !== 'lamp') for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); let e = 0; for (const L of LP) { const d = (v.x - L.x) ** 2 + (v.z - L.z) ** 2 + (v.y - L.y - .4) ** 2; if (d < 9) e += 1 / (1 + d * 1.6); } e = Math.min(1.5, e * 1.25); const ao = .62 + .38 * Math.min(1, v.y / .9 + .25); c.setXYZ(i, c.getX(i) * ao * (1 + e * GLOW.r), c.getY(i) * ao * (1 + e * GLOW.g), c.getZ(i) * ao * (1 + e * GLOW.b)); }
-    const m = new T.Mesh(g, MAT[k]); m.name = 'map_' + key; m.matrixAutoUpdate = false; m.receiveShadow = grp < 5; root.add(m); if (grp < 4) root.userData.sides[grp].push(m);
+    else if (k !== 'glow' && k !== 'lamp' && grp !== '6') for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); let e = 0; for (const L of LP) { const d = (v.x - L.x) ** 2 + (v.z - L.z) ** 2 + (v.y - L.y - .4) ** 2; if (d < 9) e += 1 / (1 + d * 1.6); } e = Math.min(1.5, e * 1.25); const ao = .62 + .38 * Math.min(1, v.y / .9 + .25); c.setXYZ(i, c.getX(i) * ao * (1 + e * GLOW.r), c.getY(i) * ao * (1 + e * GLOW.g), c.getZ(i) * ao * (1 + e * GLOW.b)); }
+    const m = new T.Mesh(g, MAT[k]); m.name = 'map_' + key; m.matrixAutoUpdate = false; m.receiveShadow = grp < 5; root.add(m); if (grp < 4) root.userData.sides[grp].push(m); if (grp === '6') root.userData.high.push(m);
   }
   // 院子外的地面：鏡頭退到牆外、房屋隱藏時才看得到
   const floor = ground(H, W, LP), far = new T.Mesh(new T.PlaneGeometry(120, 120).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: floor.children[0].material.map, color: '#8d8276' })), fp = far.geometry.attributes; for (let i = 0; i < 4; i++) fp.uv.setXY(i, (fp.position.getX(i) + fp.position.getZ(i)) * .29, (fp.position.getX(i) - fp.position.getZ(i)) * .29); far.name = 'map_far'; far.position.y = -.06; root.add(far);
-  root.add(floor, sky());
+  root.add(floor, sky(), halos());
   return root;
+
+  /** 上色後放進合併清單 */
+  function tint(mat, g, col, m) { const n = g.attributes.position.count, c = new T.Color(col), a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new T.BufferAttribute(a, 3)); add(mat, g.applyMatrix4(m)); }
+  /** 兩面都看得到的薄片：q＝四邊形或三角形的頂點 */
+  function sheet(col, q, m, mat = 'paint') {
+    const n = q.length, p = [...q, ...q].flat(), a = new T.Vector3(...q[1]).sub(new T.Vector3(...q[0])).cross(new T.Vector3(...q[2]).sub(new T.Vector3(...q[0]))).normalize(), g = new T.BufferGeometry(), I = n === 4 ? [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6] : [0, 1, 2, 3, 5, 4];
+    g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(Array.from({ length: n * 2 }, (_, i) => i < n ? [a.x, a.y, a.z] : [-a.x, -a.y, -a.z]).flat(), 3)); g.setAttribute('uv', new T.Float32BufferAttribute([...q, ...q].flatMap(v => [v[0], v[1]]), 2)); g.setIndex(I); tint(mat, g, col, m);
+  }
+  /** 遠處用的簡單燈籠，約 110 個三角形 */
+  function lamp(m) {
+    const s = new T.SphereGeometry(.3, 8, 5).scale(1, .82, 1), p = s.attributes.position, c = new Float32Array(p.count * 3), a = new T.Color('#d81408'), b = new T.Color('#ff5a1c'), t = new T.Color(); for (let i = 0; i < p.count; i++) { t.copy(a).lerp(b, Math.max(0, 1 - Math.abs(p.getY(i) + .06) * 5)); c.set([t.r, t.g, t.b], i * 3); } s.setAttribute('color', new T.BufferAttribute(c, 3)); add('lamp', s.applyMatrix4(m));
+    for (const y of [-.25, .25]) tint('gold', new T.CylinderGeometry(.12, .12, .06, 6, 1).translate(0, y, 0), '#e8a640', m); tint('gold', new T.ConeGeometry(.05, .3, 4, 1, true).translate(0, -.42, 0), '#e8a640', m); glows.push([new T.Vector3().setFromMatrixPosition(m), group]);
+  }
+  /** 一條繩子掛 n 格：燈籠和彩旗交錯 */
+  function garland(F, a, b, sag, n, k, every = 2) {
+    const A = new T.Vector3(...a), B = new T.Vector3(...b), pt = t => new T.Vector3().lerpVectors(A, B, t).add(new T.Vector3(0, -Math.sin(t * Math.PI) * sag, 0)), yaw = Math.atan2(-(B.z - A.z), B.x - A.x), put1 = (p, r = yaw) => F.clone().multiply(mtx(p.x, p.y, p.z, r)), L = A.distanceTo(B) / n;
+    for (let i = 0; i < n; i++) {
+      const p = pt(i / n), q = pt((i + 1) / n), d = q.y - p.y; sheet('#3a1a14', [[0, 0, 0], [L, d, 0], [L, d + .035, 0], [0, .035, 0]], put1(p)); if (i && i % every === 0) lamp(F.clone().multiply(mtx(p.x, p.y - .34 * k, p.z, i, k)));
+      for (let j = 1; j < 4; j++) { const x = L * j / 4, w = .15 * k, y = d * j / 4; sheet(FLAG[(i * 3 + j) % FLAG.length], [[x - w, y, 0], [x, y - .42 * k, .03], [x + w, y, 0]], put1(p)); }
+    }
+  }
+  /** 一面房屋的年節裝飾：簷前燈串、紅綵帶、金錢吊飾、鞭炮串、屋脊旗子 */
+  function dress(at) {
+    const F = at(0, 0, 0), posts = [-13.2, -9, -5, -1.75, 1.75, 5, 9, 13.2];
+    garland(F, [-12.6, 4.75, 1.02], [0, 4.75, 1.02], .5, 10, 1.05); garland(F, [0, 4.75, 1.02], [12.6, 4.75, 1.02], .5, 10, 1.05);
+    for (let i = 0; i < 7; i++) {
+      const a = posts[i], b = posts[i + 1], N = 8, y = t => 2.98 - Math.sin(t * Math.PI) * .34, h = t => .2 + Math.sin(t * Math.PI) * .12; if (i !== 3) for (let j = 0; j < N; j++) { const t = j / N, u = (j + 1) / N, x = a + (b - a) * t, w = a + (b - a) * u, z = .7 + (j % 2) * .04, z1 = .7 + ((j + 1) % 2) * .04; sheet('#ac1c0f', [[x, y(t) - h(t), z], [w, y(u) - h(u), z1], [w, y(u), z1], [x, y(t), z]], F); sheet('#f0b440', [[x, y(t) - h(t) - .05, z], [w, y(u) - h(u) - .05, z1], [w, y(u) - h(u), z1], [x, y(t) - h(t), z]], F, 'gold'); }
+      if (i !== 3) { const x = (a + b) / 2 + (i % 2 ? .55 : -.55), m = at(x, 2.42, .74); tint('gold', new T.TorusGeometry(.12, .045, 4, 10), '#f0b440', m); tint('gold', new T.BoxGeometry(.02, .3, .02).translate(0, .3, 0), '#f0b440', m); sheet('#c4200f', [[-.05, -.42, 0], [.05, -.42, 0], [.03, -.14, 0], [-.03, -.14, 0]], m); }
+    }
+    for (const x of posts) { tint('paint', new T.SphereGeometry(.17, 8, 5).scale(1, 1, .5), '#c4200f', at(x, 2.95, .74)); tint('gold', new T.SphereGeometry(.07, 6, 4), '#f0b440', at(x, 2.95, .82)); }
+    for (const x of [-9, -1.75, 1.75, 9]) for (let i = 0; i < 22; i++) { const s = i % 2 ? 1 : -1, m = at(x + s * .06, 2.66 - i * .062, .75 + (i % 3) * .03).multiply(new T.Matrix4().makeRotationZ(s * .75)); tint('paint', new T.CylinderGeometry(.038, .038, .17, 5, 1), i % 6 === 5 ? '#e8a640' : '#d21a10', m); }
+    for (let i = -3; i <= 3; i++) { const m = at(i * 4.2, 6.9, -3.45); box('wood', '#5a3a26', .05, 1.5, .05, m.clone().multiply(mtx(0, .5, 0))); sheet(i % 2 ? '#e8a640' : '#c4200f', [[.03, .55, 0], [.95, .82, .12], [.03, 1.2, 0]], m); }
+  }
+  /** 燈籠的光暈：全部燈籠一次畫完；房屋隱藏時跟著隱藏 */
+  function halos() {
+    for (const m of lamps) { const p = new T.Vector3(0, .17, 0).applyMatrix4(m), s = [0, 1, 2, 3].find(i => { const a = [-p.z, -p.x, p.z, p.x][i]; return p.y < 3 && a > W - 1.2; }); glows.push([p, s ?? 4]); }
+    const on = new Float32Array(7).fill(1), g = new T.BufferGeometry().setFromPoints(glows.map(q => q[0])); g.setAttribute('grp', new T.Float32BufferAttribute(glows.map(q => q[1]), 1));
+    const px = { value: 1 }, o = new T.Points(g, new T.ShaderMaterial({ uniforms: { on: { value: on }, px }, transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending,
+      vertexShader: 'uniform float on[7],px;attribute float grp;void main(){vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=on[int(grp+.5)]*min(1.7*px/-m.z,px*.4);if(on[int(grp+.5)]<.5)gl_Position=vec4(2.,2.,2.,1.);}',
+      fragmentShader: 'void main(){float d=1.-min(1.,length(gl_PointCoord-.5)*2.);gl_FragColor=vec4(vec3(1.,.2,.05)*d*d*.3,1.);\n#include <colorspace_fragment>\n}' }));
+    o.name = 'map_halo'; o.frustumCulled = false; o.renderOrder = 1; root.userData.halo = { on, px }; return o;
+  }
 
   function roof(F, eave, y0, L, W) {
     const n = 5, D = 4.4, pos = [], nor = [], col = [], uv = [], idx = [], step = .34, N = Math.floor(L * 2 / step), prof = [[-.17, 0], [-.085, .0], [-.045, .085], [.045, .085], [.085, 0], [.17, 0]], z0 = W - eave;
@@ -89,7 +135,7 @@ export function buildMap() {
     }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); add('paint', g);
     // 簷口底板、正脊與翹起的脊端
-    const at = (...a) => F.clone().multiply(mtx(...a)), ry = Y(D), rz = z0 - D; box('wood', '#6e4a2c', W * 2, .1, .06, at(0, y0 - .06, z0 - .03)); box('wood', '#543a26', W * 2, .05, .85, at(0, y0 + .04, z0 - .42));
+    const at = (...a) => F.clone().multiply(mtx(...a)), ry = Y(D), rz = z0 - D; box('wood', '#7c2a1c', W * 2, .1, .06, at(0, y0 - .06, z0 - .03)); box('wood', '#5a221a', W * 2, .05, .85, at(0, y0 + .04, z0 - .42));
     box('paint', '#6a655f', L * 2, .46, .3, at(0, ry + .2, rz)); box('gold', '#e8a640', L * 2, .09, .38, at(0, ry + .45, rz)); for (let i = -5; i <= 5; i++) box('gold', '#d99434', .5, .2, .34, at(i * 2.6, ry + .2, rz));
   }
 }
@@ -106,7 +152,7 @@ function ground(H, W, lamps) {
   const m = new T.Mesh(geo, new T.MeshStandardMaterial({ map: t, roughness: .9, lightMap: lm, lightMapIntensity: 1.5 })); m.receiveShadow = true; m.name = 'map_ground';
   const out = new T.Group(); out.add(m);
   // 邊界石條與中央團花
-  const deco = document.createElement('canvas'); deco.width = deco.height = 512; const d = deco.getContext('2d'); d.translate(256, 256); d.lineWidth = 7; d.strokeStyle = 'rgba(232,186,120,.6)'; for (const r of [246, 226, 120]) { d.beginPath(); d.arc(0, 0, r, 0, 7); d.stroke(); } d.fillStyle = 'rgba(44,74,78,.6)'; d.beginPath(); d.arc(0, 0, 222, 0, 7); d.arc(0, 0, 124, 0, 7, true); d.fill(); d.fillStyle = 'rgba(232,186,120,.55)'; for (let i = 0; i < 12; i++) { d.save(); d.rotate(i * Math.PI / 6); d.beginPath(); d.ellipse(0, -173, 20, 40, 0, 0, 7); d.fill(); d.restore(); }
+  const deco = document.createElement('canvas'); deco.width = deco.height = 512; const d = deco.getContext('2d'); d.translate(256, 256); d.lineWidth = 7; d.strokeStyle = 'rgba(232,186,120,.6)'; for (const r of [246, 226, 120]) { d.beginPath(); d.arc(0, 0, r, 0, 7); d.stroke(); } d.fillStyle = 'rgba(44,74,78,.6)'; d.beginPath(); d.arc(0, 0, 222, 0, 7); d.arc(0, 0, 124, 0, 7, true); d.fill(); d.lineWidth = 5; d.strokeStyle = 'rgba(176,52,34,.75)'; for (const r of [236, 132]) { d.beginPath(); d.arc(0, 0, r, 0, 7); d.stroke(); } d.fillStyle = 'rgba(240,190,96,.7)'; for (let i = 0; i < 12; i++) { d.save(); d.rotate(i * Math.PI / 6); d.beginPath(); d.ellipse(0, -173, 20, 40, 0, 0, 7); d.fill(); d.restore(); }
   const dt = new T.CanvasTexture(deco); dt.colorSpace = T.SRGBColorSpace; dt.anisotropy = 4; const dm = new T.Mesh(new T.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ map: dt, transparent: true, roughness: .8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); dm.position.y = .012; dm.receiveShadow = true; dm.renderOrder = -5; dm.name = 'map_deco'; out.add(dm);
   return out;
 }
@@ -115,7 +161,7 @@ function sky() {
   const m = new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, fog: false, vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec3 d;float h(vec2 p){return fract(sin(dot(p,vec2(12.9,78.2)))*43758.5);}
-void main(){vec3 n=normalize(d);float y=n.y;vec3 c=mix(vec3(1.,.55,.13),vec3(.5,.27,.1),smoothstep(-.02,.3,y));c=mix(c,vec3(.05,.12,.2),smoothstep(.12,.46,y));c=mix(c,vec3(.015,.03,.085),smoothstep(.5,1.,y));
+void main(){vec3 n=normalize(d);float y=n.y;vec3 c=mix(vec3(.8,.3,.09),vec3(.34,.1,.11),smoothstep(-.02,.3,y));c=mix(c,vec3(.075,.05,.15),smoothstep(.12,.46,y));c=mix(c,vec3(.03,.025,.09),smoothstep(.5,1.,y));
 vec3 L=normalize(vec3(.35,.42,-.84));float a=dot(n,L);c+=vec3(1.,.72,.42)*.2*pow(max(a,0.),12.);c=mix(c,vec3(1.,.9,.7),smoothstep(.9962,.997,a));
 vec2 g=vec2(atan(n.x,n.z)*42.,y*60.);vec2 f=fract(g)-.5;float r=h(floor(g));c+=vec3(1.,.85,.65)*step(.965,r)*smoothstep(.16,.0,length(f))*smoothstep(.25,.6,y);gl_FragColor=vec4(c,1.);
 #include <colorspace_fragment>
