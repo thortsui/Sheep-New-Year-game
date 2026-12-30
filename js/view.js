@@ -66,7 +66,7 @@ export class View {
   /** 一般人的鏡頭：在自己背後，一直對準年獸。水平方向只由 camYaw 決定，不再另外延遲，搖桿和拖曳方向才會和畫面一致 */
   track(dt, o) {
     const a = o.a, p = o.group.position, snap = this.snap, n = this.target(dt, p), ease = r => snap ? 1 : 1 - Math.exp(-r * dt), to = (k, v, r) => this[k] = snap ? v : this[k] + (v - this[k]) * ease(r), fly = a.act === 'fly', lie = fly || a.act === 'down', dx = n ? n.group.position.x - p.x : 0, dz = n ? n.group.position.z - p.z : 0, d = hypot(dx, dz), want = n ? atan2(dx, dz) : snap ? a.yaw : this.camYaw, near = 1 - step(1.2, 3.4, d);
-    // 像彈簧一樣轉過去：速度連續、有上限。貼得很近時方向變化太快，轉慢一點；剛換目標、被打飛和躺著時也慢一點（躺 3 秒，年獸常從旁邊跑過去）。lead 補上繞圈時的落後，推左右才不會越繞越遠
+    // 像彈簧一樣轉過去：速度連續、有上限。貼得很近時方向變化太快，轉慢一點；剛換目標、被打飛和躺著時也慢一點（躺 4 秒，年獸常從旁邊跑過去）。lead 補上繞圈時的落後，推左右才不會越繞越遠
     if (snap) { this.camYaw = this.was = want; this.turn = this.lead = 0; } else {
       this.lead += (clamp(wrap(want - this.was) / max(dt, .001), -2.5, 2.5) * (1 - near) * (1 - this.soft) - this.lead) * ease(5); this.was = want; let e = wrap(want + this.lead * .13 - this.camYaw); if (abs(e) > 2.6 && e * this.turn < 0 && abs(this.turn) > .3) e += Math.sign(this.turn) * 2 * PI;   // 正好在背後時選定一邊轉
       const T = .13 + near * .4 + this.soft * .25 + (lie ? .25 : 0), top = 4 - near * 2.4 - (lie ? 1.2 : 0), w = 2 / T, x = w * dt, k = 1 / (1 + x + .48 * x * x + .235 * x * x * x); e = clamp(e, -top * T, top * T); const g = (this.turn - w * e) * dt; this.turn = (this.turn - w * g) * k; this.camYaw = wrap(this.camYaw + e + (g - e) * k);

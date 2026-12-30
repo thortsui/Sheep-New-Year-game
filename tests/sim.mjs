@@ -9,10 +9,11 @@ let n = 0, bad = 0; const test = (t, f) => { try { f(); n++; console.log('  通�
 const make = (nians, humans) => { const P = [...nians.map((_, i) => ({ id: i + 1, role: 'nian' })), ...humans.map((_, i) => ({ id: i + 10, role: 'human' }))], s = Sim.create(P, 7); s.s.phase = 'play'; s.s.pre = 0; nians.forEach((p, i) => Object.assign(s.actor(i + 1), { x: p[0], z: p[1], yaw: p[2] ?? 0 })); humans.forEach((p, i) => Object.assign(s.actor(i + 10), { x: p[0], z: p[1], yaw: p[2] ?? 0 })); return s; };
 const run = (s, sec, f) => { const ev = []; for (let i = 0; i < Math.round(sec / DT); i++) { f && f(s, i); s.step(); ev.push(...s.take()); } return ev; }, near = (a, b, e = .12) => assert.ok(Math.abs(a - b) <= e, `${a} 應該接近 ${b}`), dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), has = (ev, t) => ev.filter(e => e.t === t);
 
-test('血量公式：每位一般人 3 滴，多隻平分、無條件進位，每隻最少 3 滴', () => {
+test('血量公式：每位一般人 3 滴、每多一人再加 1 滴，多隻平分、無條件進位，每隻最少 3 滴', () => {
   const hp = (h, k) => Sim.create([...Array(h + k)].map((_, i) => ({ id: i + 1, role: i < k ? 'nian' : 'human' }))).s.actors[0].hp;
-  assert.deepEqual([hp(1, 1), hp(4, 1), hp(8, 1), hp(9, 1)], [3, 12, 24, 27]); assert.deepEqual([hp(8, 2), hp(4, 2), hp(7, 2), hp(6, 3), hp(1, 3), hp(3, 2), hp(24, 6)], [12, 6, 11, 6, 3, 5, 12]); assert.equal(nianHp(10, 3), 10);
-  for (let n = 2; n <= 30; n++) for (let k = 1; k < n; k++) assert.equal(nianHp(n - k, k), Math.max(3, Math.ceil((n - k) * 3 / k)));
+  assert.deepEqual([hp(1, 1), hp(2, 1), hp(4, 1), hp(5, 1), hp(8, 1), hp(10, 1), hp(29, 1)], [3, 7, 15, 19, 31, 39, 115]); assert.deepEqual([hp(8, 2), hp(4, 2), hp(7, 2), hp(6, 3), hp(1, 3), hp(3, 2), hp(24, 6)], [16, 8, 14, 8, 3, 6, 16]); assert.equal(nianHp(10, 3), 13); assert.equal(nianHp(0, 1), 3);
+  { const s = Sim.create([...Array(30)].map((_, i) => ({ id: i + 1, role: i ? 'human' : 'nian' }))), a = unpack(pack(s.s)).actors[0]; assert.deepEqual([a.hp, a.hpMax], [115, 115], '血量最多時打包不會壞'); }
+  for (let n = 2; n <= 30; n++) for (let k = 1; k < n; k++) assert.equal(nianHp(n - k, k), Math.max(3, Math.ceil(((n - k) * 4 - 1) / k)));
 });
 test('年獸數量建議與冷卻隨人數縮短', () => { assert.deepEqual([2, 5, 6, 10, 11, 15, 16, 20, 21, 25, 26, 30].map(suggestNian), [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]); assert.equal(coolScale(4), 1); near(coolScale(5), .94, 1e-9); near(coolScale(11), .58, 1e-9); assert.equal(coolScale(50), .5); assert.deepEqual(cdMax('human', 11), [4, 3, 6]); near(cdMax('nian', 9)[0], 3.5, 1e-9); });
 test('冷卻時間：衝撞5 頂0 變澎10；衝刺4 鞭炮3 沖天炮6', () => {
@@ -25,7 +26,7 @@ test('被衝撞飛非常遠：空曠處約 20 公尺，不出場、不卡在障�
   for (let i = 0; i < 300; i++) { const q = make([[0, -4]], [[Math.sin(i * 7) * 12, Math.cos(i * 3) * 12]]), a = q.actor(10); q.bump(); run(q, .05); q.knock(a, q.actor(1), i * .37, 'charge'); run(q, 1.6); assert.equal(a.act, 'down'); assert.ok(Math.abs(a.x) <= 13.01 && Math.abs(a.z) <= 13.01); assert.ok(!ARENA.blocks.some(b => Math.hypot(Math.max(0, Math.abs(a.x - b.x) - b.hx), Math.max(0, Math.abs(a.z - b.z) - b.hz)) < HUMAN.r - .01), '卡在障礙物'); }
 });
 test('衝撞被障礙物擋下，不會穿過去', () => { const s = make([[0, -6, 0]], [[8, 11]]); s.skill(1, 0); run(s, 1.5); assert.ok(s.actor(1).z <= -ARENA.blocks[0].hz - NIAN.r + .01); });
-test('頂：按下立刻只打正前方扇形 2.4 公尺，打飛後從被打到算 3 秒才能動、起身 1 秒內不再被擊退', () => {
+test('頂：按下立刻只打正前方扇形 2.4 公尺，打飛後從被打到算 4 秒才能動、起身 1 秒內不再被擊退', () => {
   const s = make([[4, 0, 0]], [[4, 2], [4, -2], [4, 3.2]]), h = s.actor(10); s.skill(1, 1); const ev = s.take(); assert.equal(has(ev, 'butt').length, 1); assert.equal(has(run(s, .1), 'knock').length, 0, '收招時不會再打人'); assert.deepEqual(has(ev, 'knock').map(e => e.id), [10]);
   run(s, .3); assert.equal(h.act, 'fly'); assert.ok(h.y > .8); let t = 0; while (h.act === 'fly') { s.step(); t += DT; } assert.ok(h.z > 9, '要被打退 9 公尺左右'); let d = 0; while (h.act === 'down') { s.step(); d += DT; } near(d + t + .4, HUMAN.up, .05);
   s.take(); assert.equal(s.knock(h, s.actor(1), 0, 'butt'), false); run(s, .9); assert.equal(s.knock(h, s.actor(1), 0, 'butt'), false); run(s, .2); assert.equal(s.knock(h, s.actor(1), 0, 'butt'), true);
@@ -110,7 +111,7 @@ test('序列化：JSON 完全一致；精簡格式每個欄位都保留，接續
     const buf = pack(s.s), u = unpack(buf); assert.ok(buf.byteLength < 1100); near(s.s.t, u.t, 1); for (const k of ['round', 'phase', 'pre', 'left', 'humans', 'seed', 'next', 'winner', 'actors', 'wools', 'gifts']) same(s.s[k], u[k], k);
     assert.equal(u.shots.length, s.s.shots.length); s.s.shots.forEach((q, i) => { for (const k of ['id', 'owner', 'by', 'kind', 'reflected', 'x', 'z', 't', ...(q.kind === 'rocket' ? ['yaw', 'gone'] : ['y0', 'tx', 'tz', 'high', 'dur'])]) same(q[k], u.shots[i][k], 'shots.' + k); });
     const a = Sim.load(s.dump()), b = new Sim(u), c = Sim.load(s.dump()); for (const q of [a, b, c]) for (let i = 0; i < 15; i++) q.step(); assert.deepEqual(a.dump(), c.dump());
-    for (const p of a.s.actors) { const q = b.actor(p.id); if (q.hp !== p.hp) { edge++; assert.ok(Math.abs(q.hp - p.hp) === 1, '血量差太多'); } const turn = q.hp === p.hp && (Math.cos(q.pushYaw - p.pushYaw) < .95 || (q.act === 'fly') !== (p.act === 'fly')); if (turn) edge++; const slip = q.hp === p.hp && !turn && dist(p, q) >= .65; if (slip) edge++; /* 衝刺差一格結束，在障礙物轉角滑往別處（400 局約 1～3 次），一起算進下面的次數上限 */ /* 站在範圍邊緣：被另一顆推往別的方向，或只有一邊被打飛 */ assert.ok(dist(p, q) < (slip ? 1.5 : q.hp === p.hp && !turn ? .65 : .65 + NIAN.push.dist * 2), '位置差 ' + dist(p, q)); } near(a.s.left, b.s.left, .01); // .65＝最快動作（衝撞）一格的距離
+    for (const p of a.s.actors) { const q = b.actor(p.id); if (q.hp !== p.hp) { edge++; assert.ok(Math.abs(q.hp - p.hp) === 1, '血量差太多'); } const turn = q.hp === p.hp && (Math.cos(q.pushYaw - p.pushYaw) < .95 || (q.act === 'fly') !== (p.act === 'fly')); if (turn) edge++; const slip = q.hp === p.hp && !turn && dist(p, q) >= .65; if (slip) edge++; /* 衝刺差一格結束，在障礙物轉角滑往別處（400 局約 1～3 次），一起算進下面的次數上限 */ /* 站在範圍邊緣：被另一顆推往別的方向，或只有一邊被打飛 */ const one = turn && p.role === 'human' && (q.act === 'fly') !== (p.act === 'fly'); /* 一般人剛好在衝撞命中的邊緣，只有一邊被撞飛：0.5 秒內最多飛一整段；一樣算進次數上限 */ assert.ok(dist(p, q) < (one ? 10 : slip ? 1.5 : q.hp === p.hp && !turn ? .65 : .65 + NIAN.push.dist * 2), '位置差 ' + dist(p, q)); } near(a.s.left, b.s.left, .01); // .65＝最快動作（衝撞）一格的距離
   } assert.ok(edge <= 3, '爆炸邊緣結果不同 ' + edge + ' 次'); /* 時間四捨五入到毫秒，爆炸可能差一格，剛好在邊緣就會差一滴（400 局約 2%），60 局容許三次 */ } finally { Math.random = real; }
   assert.equal(unpack(new ArrayBuffer(9)), null);
 });
@@ -179,14 +180,14 @@ test('暈眩：頂的收招會中斷、衝撞和變澎不會暈、倒下優先�
   const c = bang(1, 0, 'cracker', (s, a) => { buff(s, 1, 'big'); a.dent = 1; }); Object.assign(c.s.actor(10), { x: c.a.x, z: c.a.z + 2.2 }); assert.equal(has(run(c.s, .6), 'knock').length, 0); near(c.a.buffT, GIFT.time.big - .6, .05); run(c.s, .2); Object.assign(c.s.actor(10), { x: c.a.x, z: c.a.z + 2.2 }); assert.equal(has(run(c.s, .1), 'knock').length, 1);
   const u = unpack(pack(bang(1, 0).s.s)); assert.equal(u.actors[0].act, 'stun'); near(u.actors[0].calmT, 3.18, .01);
 });
-/* 2026-12-30：3 秒起身、衝撞無敵、變大兩下、狂暴模式 */
-for (const how of Object.keys(HITS)) test('被打飛（' + how + '）：不管飛多久，從被打到算 3 秒整才能動；躺著不會再被打、不能撿紅包；起身後 1 秒保護', () => {
+/* 2026-12-30：4 秒起身（先 3 秒，同一天改）、衝撞無敵、變大兩下、狂暴模式 */
+for (const how of Object.keys(HITS)) test('被打飛（' + how + '）：不管飛多久，從被打到算 4 秒整才能動；躺著不會再被打、不能撿紅包；起身後 1 秒保護', () => {
   const s = still(make([[-9, -9]], [[3, 4, 0], [-9, 9]])), a = s.actor(10); s.s.left = 58; HITS[how](s); let k = null; for (let i = 0; i < 9 && !k; i++) { s.step(); k = has(s.take(), 'knock').find(e => e.id === 10); } assert.ok(k); Object.assign(s.actor(1), { x: -9, z: -9, act: 'idle', actT: 0, buff: '', buffT: 0 }); let t = 0, down = 0;
   while (a.act === 'fly' || a.act === 'down') { assert.equal(s.skill(10, 0, 0), false); if (a.act === 'down') { down++; assert.equal(s.knock(a, s.actor(1), 0, 'charge'), false); if (down === 5) s.s.gifts.push({ id: 700, x: a.x, z: a.z, t: 9 }); if (down === 20) { assert.equal(s.s.gifts.length, 1); near(a.actT, t, .05); s.s.gifts = []; } } s.input(10, 1, 0, 1); s.step(); t += DT; assert.ok(t < 6); }
-  near(t, 3, .04); assert.ok(down > 30); s.input(10, 0, 0, 0); assert.equal(s.knock(a, s.actor(1), 0, 'butt'), false); run(s, .9); assert.equal(s.knock(a, s.actor(1), 0, 'butt'), false); run(s, .15); assert.equal(s.knock(a, s.actor(1), 0, 'butt'), true);
+  near(t, 4, .04); assert.ok(down > 30); s.input(10, 0, 0, 0); assert.equal(s.knock(a, s.actor(1), 0, 'butt'), false); run(s, .9); assert.equal(s.knock(a, s.actor(1), 0, 'butt'), false); run(s, .15); assert.equal(s.knock(a, s.actor(1), 0, 'butt'), true);
 });
 test('被打飛：打包接續後起身時間不變；分出勝負時躺著的人很快就起來', () => {
-  for (const wait of [.4, 1.5, 2.5]) { const s = still(make([[-9, -9]], [[3, 4]])); s.knock(s.actor(10), s.actor(1), 0, 'butt'); run(s, wait); const u = new Sim(unpack(pack(s.s))); let t = wait; while (u.actor(10).act !== 'idle') { u.step(); t += DT; } near(t, 3, .06); }
+  for (const wait of [.4, 1.5, 2.5, 3.5]) { const s = still(make([[-9, -9]], [[3, 4]])); s.knock(s.actor(10), s.actor(1), 0, 'butt'); run(s, wait); const u = new Sim(unpack(pack(s.s))); let t = wait; while (u.actor(10).act !== 'idle') { u.step(); t += DT; } near(t, 4, .06); }
   for (const wait of [.4, 1.5]) { const s = still(make([[-9, -9]], [[3, 4]])); s.knock(s.actor(10), s.actor(1), 0, 'butt'); run(s, wait); s.finish('human'); run(s, wait < 1 ? 1.9 : 1.25); assert.equal(s.actor(10).act, 'idle'); }
 });
 test('變大：炸兩下才扣一滴；第一下不扣血、不掉羊毛、不退不暈；同時炸到只算一下；效果結束或換效果就重新算；打包保留', () => {
