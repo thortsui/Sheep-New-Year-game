@@ -45,7 +45,7 @@ export class Session {
     Object.assign(this, { name: match ? null : cleanName(name), mt: !!match, skin: okSkin(skin) ? skin : null, secret: secret || hex(16), slotPrefix, skip: new Map(), since: 0, offline: !!offline, tr: offline ? offlineTransport() : transport || null, bots0: bots, store: store === undefined ? local('sessionStorage') : store, ver: String(version), ev: {}, asleep: false, perf: { ms: 16.7, n: 0 } });
     this.reset();
   }
-  reset() { Object.assign(this, { st: 'idle', me: null, R: null, V: null, node: null, sid: null, epoch: 0, seats: new Map(), waiters: new Set(), fresh: 0, sim: null, prev: null, acc: 0, tl: new Timeline(), snap: null, evq: [], wire: null, heard: 0, hold: null, M: null, ui: null, alias: null, seq: 0, in: { mx: 0, mz: 0, yaw: 0 }, pred: null, fore: null, leapt: 0, shove: null, shoveAt: undefined, hist: [], want: new Map(), mems: new Map(), last: Date.now(), t: {}, gen: (this.gen || 0) + 1, dirty: false, phase0: null, round0: 0, probes: [], goAt: 0, due: 0, tending: false, tendN: 0 }); }
+  reset() { Object.assign(this, { st: 'idle', me: null, R: null, V: null, node: null, sid: null, epoch: 0, seats: new Map(), waiters: new Set(), fresh: 0, sim: null, prev: null, acc: 0, tl: new Timeline(), snap: null, evq: [], wire: null, heard: 0, hold: null, M: null, ui: null, alias: null, seq: 0, in: { mx: 0, mz: 0, yaw: 0 }, pred: null, fore: null, leapt: 0, shove: null, shoveAt: undefined, hist: [], want: new Map(), mems: new Map(), last: Date.now(), t: {}, gen: (this.gen || 0) + 1, dirty: false, phase0: null, round0: 0, probes: [], goAt: 0, due: 0, tending: false, tendN: 0, deaf: false, far: false }); }
 
   /* ---------- 對外 ---------- */
   on(t, f) { (this.ev[t] ||= []).push(f); return this; }
@@ -71,23 +71,30 @@ export class Session {
     } catch (e) { this.abort(gen); throw e; }
   }
   newRoom(code, more = {}) { const p = this.player(1, this.name, hash(this.token), this.node.addr); this.wear(p, this.skin); return { rev: 0, sid: this.sid, code, epoch: 1, phase: 'lobby', hostId: 1, players: [p], pick: { mode: 'volunteer', ids: [], count: 1, auto: true }, last: [], round: 0, nextId: 2, gone: [], ban: [], result: null, ...more }; }
-  async join(code) {
+  /** 加入。找不到、沒回應會自動再試並發 trying 事件；wait 是最久試多久（用連結進來的人房號不會打錯，等久一點）。自己開的房間如果已經沒人了，就用原房號重新開好 */
+  async join(code, { patient = false } = {}) {
     if (!okCode(code)) throw new NetError('code'); this.begin(); const gen = this.gen, old = this.readSeat(); this.token = old && old.code === code && /^[0-9a-f]{32}$/.test(old.token) ? old.token : hex(16);
     try {
-      await this.openNode(gen); let addr = NET.prefix + code, err = null, refs = 0, none = false; const end = Date.now() + 22000;
-      for (let i = 0; i < 4 && Date.now() < end; i++) { // 換房主途中房號可能暫時連不上，所以多試幾次
-        const r = await this.attempt(addr, none ? NET.redial : NET.dial, {}); if (gen !== this.gen) throw new NetError('left'); if (r.k === 'ok') { this.go(); return code; }
-        if (r.k === 'no') throw new NetError(WHY[r.why] ? r.why : 'unreachable'); if (r.k === 'ref' && r.host && refs++ < 3) { addr = r.host; i--; continue; }
-        none ||= r.code === 'nobody'; err = none ? 'nobody' : r.code || 'unreachable'; addr = NET.prefix + code; await wait(1300);   // 媒合服務說沒這個房號，下一次常常不回話，所以少等一點，也記得第一次的答案
-        if (gen !== this.gen) throw new NetError('left');
+      await this.openNode(gen); let addr = NET.prefix + code, refs = 0, none = 0, nat = 0, r; const t0 = Date.now(), own = this.token === old?.token && /^[0-9a-f]{16}$/.test(old?.sid) ? old.sid : null;
+      for (; ;) {   // 換房主途中、房主切去別的 App 時會暫時連不上，所以多試幾次
+        r = await this.attempt(addr, none ? NET.redial : NET.dial, {}); if (gen !== this.gen) throw new NetError('left'); if (r.k === 'ok') { this.go(); return code; }
+        if (r.k === 'no' && r.why !== 'nobody') throw new NetError(WHY[r.why] ? r.why : 'unreachable'); if (r.k === 'ref' && r.host && refs++ < 3) { addr = r.host; continue; }
+        if (r.code === 'nobody' || r.k === 'no') none++; else if (r.code === 'nat') nat++; else if (r.code === 'unreachable') nat = 0; addr = NET.prefix + code;
+        if (own && none && r.code === 'nobody') return await this.reopen(code, own, gen);
+        const left = (none && !patient ? NET.try : nat ? NET.dial * 2 : NET.tryLong) - (Date.now() - t0), why = nat ? 'nat' : none ? 'nobody' : r.code === 'signal' ? 'signal' : 'unreachable';   // 媒合服務說沒這個房號，下一次常常不回話，所以記得它說過
+        if (left <= 0 || nat > 1) throw new NetError(why); this.emit('trying', { why, left }); await wait(1300); if (gen !== this.gen) throw new NetError('left');
       }
-      throw new NetError(err || 'unreachable');
     } catch (e) { this.abort(gen); throw e; }
+  }
+  /** 房主重新整理，或分頁被手機收掉又回來：房裡沒別人，原房號就沒人接。用同一個房間密碼重新登記，傳出去的連結才不會失效。萬一其實有人接手了，會照一般規則讓給任期較新的房主 */
+  async reopen(code, sid, gen) {
+    this.sid = sid; const a = await this.node.claim(NET.prefix + code, this.aliasToken(), () => this.canClaim()).catch(e => { throw e.code === 'taken' ? new NetError('nobody') : e; }); if (gen !== this.gen) { a.close(); throw new NetError('left'); }
+    this.alias = a; this.me = 1; this.epoch = 1; this.R = this.newRoom(code); this.st = 'host'; this.t.led = Date.now(); this.t.alias = Date.now() + 5000; this.saveSeat(); this.go(); this.sync(); return code;
   }
   /** 自己離開。房主離開時會先通知大家，由剩下的人接續 */
   leave() {
     if (this.st === 'idle') return;
-    if (this.st === 'host') { for (const s of this.seats.values()) this.put(s.link, { k: 'bye', why: 'left' }); } else this.put(this.wire, { k: 'bye' });
+    if (this.st === 'host') { this.saveSeat({ code: this.R.code, token: this.token }); for (const s of this.seats.values()) this.put(s.link, { k: 'bye', why: 'left' }); } else this.put(this.wire, { k: 'bye' });
     this.finish('left');
   }
 
@@ -140,7 +147,8 @@ export class Session {
   abort(gen) { if (gen !== this.gen) return; const n = this.node; clearInterval(this.timer); this.unwatch && this.unwatch(); this.reset(); n && n.close(); }
   go() { this.last = Date.now(); clearInterval(this.timer); this.timer = setInterval(() => this.run(), 16); this.watch(); }
   finish(why) { const n = this.node, a = this.alias; if (this.M) this.M.done = true; clearInterval(this.timer); this.unwatch && this.unwatch(); if (why === 'kicked' && !this.mt) this.saveSeat(null); const ui = this.ui; this.reset(); setTimeout(() => { a && a.close(); n && n.close(); }, 350); if (ui && why !== 'left') this.emit('migrate', { state: 'failed', left: 0, newHostId: null, why }); this.emit('end', { why, msg: WHY[why] || why }); }
-  saveSeat(v = { code: this.R && this.R.code, token: this.token }) { if (this.offline || this.mt) return; try { v ? this.store.setItem('sheepSeat', JSON.stringify(v)) : this.store.removeItem('sheepSeat'); } catch { } }
+  /** sid 只有房主才記，重新載入後能把自己的房間開回來 */
+  saveSeat(v = { code: this.R && this.R.code, token: this.token, sid: this.st === 'host' ? this.sid : undefined }) { if (this.offline || this.mt) return; try { v ? this.store.setItem('sheepSeat', JSON.stringify(v)) : this.store.removeItem('sheepSeat'); } catch { } }
   readSeat() { try { return JSON.parse(this.store.getItem('sheepSeat')); } catch { return null; } }
   aliasToken() { return hash(this.sid + ':alias'); }
   /** 別名斷線後能不能自動登記回去：睡著過的房主不行，可能已經有新房主 */
@@ -263,7 +271,7 @@ export class Session {
       if (m.k === 'who') { this.put(l, m.sid === this.sid ? { k: 'iam', ...this.iam() } : { k: 'iam', no: true }); return later(); }
       if (m.k === 'yield') { later(); if (m.sid === this.sid && this.st === 'host' && okAddr(m.host) && this.worse(m)) this.stepDown(m.host, 'moved'); return; }
       if (m.k !== 'hi' || typeof m.t !== 'string' || !/^[0-9a-f]{32}$/.test(m.t) || !okAddr(m.a)) return l.close();
-      if (m.p !== NET.proto || m.v !== this.ver) { this.put(l, { k: 'no', why: 'version' }); return later(); }
+      if (m.p !== NET.proto || m.v !== this.ver) { this.put(l, { k: 'no', why: 'version' }); if (this.st === 'host' && !this.mt) this.fail('oldguest'); return later(); }
       if (this.st === 'host') return this.admit(l, m); if (m.sid !== this.sid || (this.hidden && this.st === 'migrate')) { this.put(l, { k: 'no', why: 'nobody' }); return later(); }
       // 我不是房主：知道房主是誰就轉介；我自己也在懷疑房主不見了，就先請對方等
       if (this.st === 'guest' && Date.now() - this.heard < 1500) { this.put(l, { k: 'ref', ...this.iam() }); return later(); }
@@ -314,11 +322,15 @@ export class Session {
   async keepAlias() {
     this.aliasBusy = true; const g = this.gen, id = NET.prefix + this.R.code, ok = () => g === this.gen && this.st === 'host' && !this.asleep; let next = 3000;
     try {
+      if (this.alias) {   // 只問媒合服務，不真的連自己：很多行動網路連不到自己，以前會誤判成房號壞掉，把大家斷線
+        const w = await this.node.self(id, 5000); if (!ok()) return; if (w === 'me') { this.deaf = 0; next = Date.now() - (this.t.led || 0) < 180000 ? 10000 : 45000; return; }
+        if (w !== 'other') { this.deaf = Math.min(4, (this.deaf || 0) + 1); this.node.wake(); next = 5000 * 1.6 ** this.deaf; return; }   // 沒登記到或沒消息：重接媒合服務，已連上的人不受影響
+      }
       const m = await this.who(id, 3000); if (!ok()) return;
       if (m && m.host === this.node.addr) { next = Date.now() - (this.t.led || 0) < 180000 ? 10000 : 45000; return; }
       if (m && m.isHost && this.worse(m)) return this.stepDown(m.host, 'moved');
       if (m && m.isHost) { try { const l = await this.node.connect(id, 3000); this.put(l, { k: 'yield', sid: this.sid, e: this.epoch, id: this.me, host: this.node.addr }); setTimeout(() => l.close(), 1500); } catch { } await wait(1200); if (!ok()) return; }
-      const old = this.alias; this.alias = null; old && old.close(); if (old) await wait(400); if (!ok()) return; const a = await this.node.claim(id, this.aliasToken(), () => this.canClaim()); if (!ok()) return a.close(); this.alias = a; next = 10000;
+      const old = this.alias; this.alias = null; if (old) old.release ? old.release() : old.close(); if (old) await wait(400); if (!ok()) return; const a = await this.node.claim(id, this.aliasToken(), () => this.canClaim()); if (!ok()) return a.close(); this.alias = a; next = 10000;
     } catch (e) { next = e.code === 'taken' ? 8000 : 3000; } finally { this.aliasBusy = false; this.t.alias = Date.now() + next; }
   }
 
@@ -397,7 +409,7 @@ export class Session {
     if (M.done || this.M !== M) return; M.done = true; this.M = null; const R = this.R, t = Date.now(); this.st = 'host'; this.epoch++; this.seats = new Map(); this.probes = []; this.t.led = t; this.t.alias = t; this.acc = 0; this.prev = null; this.want.clear(); this.mems.clear();
     this.hold = { until: Math.max(this.ui.t0 + this.holdMs(), t + 1000) }; this.ui.until = this.hold.until; this.ui.newHost = this.me; this.sim = this.snap && R.phase !== 'lobby' ? Sim.load(this.snap) : this.sim && R.phase !== 'lobby' ? this.sim : null; if (this.sim) for (const a of this.sim.s.actors) { a.mx = a.mz = 0; a.ack = 0; }
     for (const p of R.players) if (p.id === this.me) { p.on = true; p.wait = false; p.a = this.node.addr; } else if (!p.bot && p.on) { p.on = false; p.lostAt = t; p.wait = p.id !== M.old; p.left = p.id === M.old && M.why === 'left'; }
-    if (!this.sim && PLAYING.includes(R.phase)) { R.phase = 'lobby'; this.plain(); } if (!PLAYING.includes(R.phase)) this.trim(); if (this.mt) { R.slot = R.count = null; this.goAt = 0; this.due = R.phase === 'result' ? t + 22000 : 0; this.t.tend = t + 700; } this.t.endAt = t; this.evq = []; this.tickUi(t); this.answer(); this.sync();
+    if (!this.sim && PLAYING.includes(R.phase)) { R.phase = 'lobby'; this.plain(); } if (!PLAYING.includes(R.phase)) this.trim(); if (this.mt) { R.slot = R.count = null; this.goAt = 0; this.due = R.phase === 'result' ? t + 22000 : 0; this.t.tend = t + 700; } this.t.endAt = t; this.evq = []; this.saveSeat(); this.tickUi(t); this.answer(); this.sync();
   }
   /** 第 10 秒：繼續。還沒連上的人從現在開始算 10 秒；說要離開的原房主直接移除 */
   resume() { const t = Date.now(); this.hold = null; for (const p of [...this.R.players]) if (!p.on && !p.bot) { p.wait = false; p.lostAt = t; if (p.left) this.drop(p.id, true); } this.tell({ k: 'go' }); this.closeUi(); this.sync(); }

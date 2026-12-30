@@ -1,5 +1,5 @@
 // 進入點：把 session（遊戲與連線）、view（3D）、hud、ui、輸入、聲音接起來。
-import { HUMAN, GIFT, GAME, ARENA, MATCH } from './config.js';
+import { VERSION, HUMAN, GIFT, GAME, ARENA, MATCH } from './config.js';
 import { landing } from './sim.js';
 import { createSession, loadName, saveName, blankName, codeFromUrl, linkFor, cleanName, okCode, loadSkin, saveSkin } from './session.js';
 import { shoot } from './skins.js';
@@ -21,22 +21,33 @@ const room = () => s?.room || null, meP = () => room()?.players.find(p => p.id =
 const man = (id, role, x, z, yaw) => ({ id, role, x, y: 0, z, yaw, vx: 0, vz: 0, hp: 1, hpMax: 1, cd: [0, 0, 0], cdMax: [1, 1, 1], act: 'idle', actT: 0, inv: 0 });
 const menu = { phase: null, timeLeft: 60, shots: [], warns: [], wools: [], gifts: [], actors: [man(9, 'nian', 0, 4.4, .12), man(0, 'human', -1.75, 5.5, .3), man(1, 'human', 1.75, 5.5, -.3), man(2, 'human', -2.75, 4.4, .5), man(3, 'human', 2.75, 4.4, -.5)] };
 
+/** 自動重試時的說明 */
+const TRYING = { unreachable: '房主還沒回應，可能切到別的 App 了。請他打開遊戲畫面，這裡會自動再試，最久 1 分鐘。', nobody: '還找不到這個房間。請房主打開遊戲畫面，這裡會自動再試。', nat: '找到房主了，但網路還連不起來，正在再試一次。', signal: '媒合服務還沒回應，正在再試。' };
+/** 網站上有沒有更新的連線版本；查不到就當沒有 */
+async function newer() { try { const t = await (await fetch('js/config.js?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout?.(6000) })).text(), v = +/VERSION = '(\d+)'/.exec(t)?.[1]; return v > +VERSION ? v : 0; } catch { return 0; } }
+/** 換成新版。單純重新整理最多 10 分鐘內還會拿到瀏覽器存的舊檔，所以先把程式檔重抓一次。同一版只自動換一次，才不會一直重載 */
+async function update(v, code) {
+  const no = () => { ui.busy(null); ui.err('遊戲有新版本，請關掉這個分頁，過幾分鐘再打開'); }; try { if (sessionStorage.getItem('sheepUpdate') === '' + v) return no(); sessionStorage.setItem('sheepUpdate', v); } catch { return no(); }
+  ui.busy('正在換成新版', null, false, '換好之後，請再按一次。'); const l = new Set([location.pathname, ...performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(location.origin) && /\.(js|css)$/.test(u))]); await Promise.all([...l].map(u => fetch(u, { cache: 'reload' }).catch(() => { }))); if (code) location.replace(location.pathname + '?room=' + code); else location.reload();
+}
+
 const act = {
   click() { snd.unlock(); snd.play('click'); }, mute() { snd.unlock(); snd.setMuted(!snd.isMuted()); return snd.isMuted(); },
   /** 沒填回傳 ''（房主會自動取名）；太長回傳 null */
   name(v) { const n = saveName(v) || (blankName(v) ? '' : null); if (n === null) { ui.err('名字最多 8 個字'); $('name').focus(); return null; } $('name').value = n; return n; },
   host(v) { const n = this.name(v); if (n !== null) this.enter(n, x => x.host(), '正在開房間'); },
-  join(v, c) { const n = this.name(v); if (n === null) return; if (!okCode(c)) { ui.err('房號是 6 位數字'); return; } this.enter(n, x => x.join(c), '正在加入房間 ' + c); },
-  async enter(name, go, text, offline = false) {
-    const my = ++seq; ui.err(''); ui.busy(text, null, true); this.drop(); if (s) s.leave(); const x = this.pend = make(name, offline);
+  join(v, c) { const n = this.name(v); if (n === null) return; if (!okCode(c)) { ui.err('房號是 6 位數字'); return; } this.enter(n, x => x.join(c, { patient: c === ui.linkCode }), '正在加入房間 ' + c, false, c); },
+  async enter(name, go, text, offline = false, code = null) {
+    const my = ++seq; ui.err(''); ui.busy(text, null, true); this.drop(); if (s) s.leave(); const x = this.pend = make(name, offline); x.on('trying', e => { if (my === seq) ui.busy(text, null, true, TRYING[e.why]); });
+    if (!offline) newer().then(v => { if (v && my === seq && (this.pend === x || (s === x && x.isHost && room().players.length < 2))) { this.cancel(); s?.leave(); update(v, code); } });
     try { await go(x); if (my !== seq) { x.leave(); return; } this.pend = null; s = x; mig = null; ui.busy(null); if (!offline) try { history.replaceState(null, '', linkFor(x.code).replace(location.origin, '') + (q.has('debug') ? '&debug' : '')); } catch { } phase(room().phase); refresh(); teach(); }
-    catch (e) { if (my !== seq) return; this.pend = null; ui.busy(null); ui.err(e.message || '連線失敗，請再試一次'); if (e.code === undefined) console.error(e); }
+    catch (e) { if (my !== seq) return; this.pend = null; ui.busy(null); ui.err(e.message || '連線失敗，請再試一次'); if (e.code === 'version') newer().then(v => { if (my === seq) v ? update(v, code) : ui.err('房主的遊戲版本比較舊，請房主重新整理網頁再開房間'); }); if (e.code === undefined) console.error(e); }
   },
   /** 選造型：記在這台裝置，連線中就告訴大家 */
   skin(v) { if (s && room() && s.setSkin(v) === false) return; if (s) s.skin = v; skin = v; saveSkin(v); ui.skin(v); },
   /** 自由配對：第一次先看提醒，同意才連線。名字不會交給配對的房間 */
   match() {
-    if (!agreed) return ui.consent(true); seq++; ui.err(''); saveName($('name').value); this.drop(); if (s) s.leave(); this.clearLink(); const x = s = make('', false, true); mig = null; seeking();
+    if (!agreed) return ui.consent(true); seq++; ui.err(''); saveName($('name').value); this.drop(); if (s) s.leave(); this.clearLink(); const x = s = make('', false, true); mig = null; seeking(); newer().then(v => { if (v && s === x && !(room()?.players.length > 1)) { x.leave(); update(v); } });   // 新舊版本配不到，也不會有任何提示，所以自己先查
     x.match().catch(e => { if (s !== x) return; s = null; home(); ui.err(e.code ? e.message : '連線失敗，請再試一次'); if (!e.code) console.error(e); });
   },
   agreed: () => agreed, agree() { if (agreed) return; agreed = true; try { localStorage.setItem('sheepMatchOk', '1'); } catch { } this.match(); }, matching: () => !!s?.mt, waiting: () => !!s?.mt && room()?.phase === 'lobby',
@@ -89,7 +100,7 @@ function briefClosed() { hud.count(guide.n ?? ''); const n = meP()?.role === 'ni
 function home() { mode = 'home'; ui.consent(false); guide.hide(); guide.end(); snd.music(true); view.fx.clear(); view.snap = true; view.shift(1, .7); hud.show(false); input.enable(false); document.body.dataset.at = 'home'; ui.screen('home'); ui.home(loadName(), codeFromUrl()); try { if (!codeFromUrl()) history.replaceState(null, '', location.pathname + (q.has('debug') || q.has('bots') ? location.search : '')); } catch { } }
 /** 配對畫面：還在找房間（剛按下去，或換一間）或在等人 */
 function seeking() { mode = 'match'; snd.music(true); view.fx.clear(); view.snap = true; view.shift(0, 0); hud.show(false); input.enable(false); document.body.dataset.at = 'match'; ui.screen('match'); waiting(); }
-function waiting() { if (mode !== 'match' || !s) return; const r = room(), n = r ? r.players.filter(p => p.on).length : 0; ui.match(r, s.me, s.isHost, s.since ? Date.now() - s.since : 0); guide.status(r?.count > 0 ? `${r.count} 秒後開始` : r ? `目前 ${n}／${MATCH.need} 人` : '正在找人'); }
+function waiting() { if (mode !== 'match' || !s) return; const r = room(), n = r ? r.players.filter(p => p.on).length : 0; ui.match(r, s.me, s.isHost, s.since ? Date.now() - s.since : 0, s.far); guide.status(r?.count > 0 ? `${r.count} 秒後開始` : r ? `目前 ${n}／${MATCH.need} 人` : '正在找人'); }
 setInterval(waiting, 500);
 /** 電腦模式的設定畫面，背景和首頁一樣 */
 function soloScreen() { home(); mode = 'solo'; document.body.dataset.at = 'solo'; ui.screen('solo'); ui.solo(); }
@@ -138,6 +149,6 @@ function loop(now) {
 document.addEventListener('pointerdown', () => snd.unlock(), { passive: true });
 (async () => {
   ui.busy('載入中', 0); try { await view.load(p => ui.busy('載入中', p)); } catch (e) { console.error(e); ui.busy('載入失敗，請重新整理網頁', null); return; }
-  shoot(view); ui.skins(skin); if (q.has('q')) { view.lock = true; view.setLevel(+q.get('q') || 0); } frame = menu; ui.busy(null); home(); ready = true; last = performance.now(); requestAnimationFrame(loop);
+  shoot(view); ui.skins(skin); if (q.has('q')) { view.lock = true; view.setLevel(+q.get('q') || 0); } frame = menu; ui.busy(null); home(); newer().then(v => { if (v && !s && !act.pend && mode === 'home') update(v, codeFromUrl()); }); ready = true; last = performance.now(); requestAnimationFrame(loop);
 })();
 if (q.has('debug')) window.sheep = { view, hud, ui, act, input, get s() { return s; }, get frame() { return frame; }, get ready() { return ready; }, menu, cleanName, device, guide };

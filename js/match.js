@@ -26,19 +26,19 @@ export const Matching = {
   idle_() { return !!this.mt && !!this.R && this.R.phase === 'lobby'; },
   /** 開始配對，等到進了一間（自己開或加入別人）才回傳。leave() 就是取消 */
   async match() {
-    if (!this.mt) throw new Error('match() 只能用在 match 的房間'); this.begin(); const gen = this.gen; this.since = Date.now(); this.skip = new Map();
+    if (!this.mt) throw new Error('match() 只能用在 match 的房間'); this.begin(); const gen = this.gen; this.since = Date.now(); this.skip = new Map(); this.far = false;
     try { await this.openNode(gen); await this.seek(gen); } catch (e) { this.abort(gen); throw e; }
   },
   /** 登記一個槽。拿不到就回傳原因；太晚才拿到的馬上還回去 */
   async grab(i, token) {
     let late = false; const p = this.node.claim(this.slotId(i), token, () => this.st === 'joining' || this.canClaim()); p.then(a => { if (late) a.close(); }, noop);
-    try { return { a: await Promise.race([p, wait(MATCH.claim).then(() => { throw new NetError('signal'); })]) }; } catch (e) { late = true; return { why: e.code || 'signal' }; }
+    try { return { a: await Promise.race([p, wait(Math.max(MATCH.claim, (this.node.took || 0) * 2.5)).then(() => { throw new NetError('signal'); })]) }; } catch (e) { late = true; return { why: e.code || 'signal' }; }
   },
   async seek(gen, first = null) {
     const ok = () => { if (gen !== this.gen) throw new NetError('left'); }, skip = (i, ms) => this.skip.set(i, Date.now() + ms), open = i => !(this.skip.get(i) > Date.now()); let bad = 0;
     const enter = async i => {   // 加入別人的房間
       this.token = hash(this.secret + ':' + i);   // 每個槽用不同的權杖，別間的房主拿去也沒用
-      const r = await this.attempt(this.slotId(i), MATCH.dial, {}); ok(); if (r.k === 'ok') { this.go(); return true; } if (r.k !== 'no') skip(i, r.code === 'nobody' ? 3000 : MATCH.stale); else if (r.why === 'kicked') skip(i, 600000); return false;
+      const r = await this.attempt(this.slotId(i), MATCH.dial, {}); ok(); if (r.k === 'ok') { this.go(); return true; } if (r.code === 'nat') this.far = true; if (r.k !== 'no') skip(i, r.code === 'nobody' ? 3000 : MATCH.stale); else if (r.why === 'kicked') skip(i, 600000); return false;
     };
     if (first !== null && await enter(first)) return;
     for (let n = 0; ; n++) {
@@ -58,9 +58,9 @@ export const Matching = {
   },
   /** 換一間：槽位合併，或原本那間不見了。位址、等候時間、造型都留著 */
   rematch(first = null) {
-    const { node, alias, wire, ui, since, skip } = this, out = [wire, ...[...this.seats.values()].map(s => s.link), ...[...this.waiters].map(w => w.l)].filter(Boolean); if (this.M) this.M.done = true;
+    const { node, alias, wire, ui, since, skip, far } = this, out = [wire, ...[...this.seats.values()].map(s => s.link), ...[...this.waiters].map(w => w.l)].filter(Boolean); if (this.M) this.M.done = true;
     if (wire) this.put(wire, { k: 'bye' }); for (const l of out) l.onmessage = l.onclose = noop; setTimeout(() => { for (const l of out) l.close(); alias?.close(); }, 350);
-    this.reset(); Object.assign(this, { node, since, skip, st: 'joining' }); const gen = this.gen; if (ui) this.emit('migrate', { state: 'failed', left: 0, newHostId: null, why: 'moved' }); this.emit('seek');
+    this.reset(); Object.assign(this, { node, since, skip, far, st: 'joining' }); const gen = this.gen; if (ui) this.emit('migrate', { state: 'failed', left: 0, newHostId: null, why: 'moved' }); this.emit('seek');
     this.seek(gen, first).catch(e => { if (gen === this.gen) { if (!e.code) console.error(e); this.finish(e.code || 'signal'); } });
   },
   /** 放掉槽位，但經由它連進來的人不能斷 */
@@ -87,7 +87,7 @@ export const Matching = {
     this.tending = true; const g = this.gen, ok = () => g === this.gen && this.st === 'host' && this.idle_() && !this.goAt && !this.asleep; let next = 0;
     try {
       const R = this.R, off = this.alias?.online === false, held = this.alias && Number.isInteger(R.slot);
-      if (held) { const m = off ? null : await this.who(this.slotId(R.slot), 3000); if (!ok()) return; if (!m || m.host !== this.node.addr) { this.unlist(); this.tendN = 0; } }
+      if (held) { const w = off ? 'none' : await this.node.self(this.slotId(R.slot), 5000); if (!ok()) return; if (w === null && !this.deaf) { this.deaf = true; this.node.wake(); next = 9000; return; } this.deaf = false; if (w !== 'me') { this.unlist(); this.tendN = 0; } }   // 沒消息就先重接媒合服務，再沒有才換槽
       const top = R.slot ?? MATCH.slots;
       for (let i = 0; i < top && ok(); i++) {
         if (this.skip.get(i) > Date.now()) continue; const { a } = await this.grab(i, this.aliasToken()); if (!ok()) { a?.close(); return; }
@@ -102,7 +102,7 @@ export const Matching = {
   },
   /** 問那個槽還缺幾個人 */
   async ask(i) {
-    let l; try { l = await this.node.connect(this.slotId(i), MATCH.dial); } catch { return null; }
+    let l; try { l = await this.node.connect(this.slotId(i), MATCH.dial); } catch (e) { if (e.code === 'nat') this.far = true; return null; }
     try { return await new Promise(r => { const t = setTimeout(() => r(null), 3000); l.onclose = () => { clearTimeout(t); r(null); }; l.onmessage = d => { clearTimeout(t); const m = parse(d, 512); r(m && m.k === 'mi' && Number.isInteger(m.open) && m.open <= MATCH.need ? m : null); }; this.put(l, { k: 'mq' }); }); } finally { l.onclose = l.onmessage = null; l.close(); }
   },
   info() { return { k: 'mi', sid: this.sid, open: this.st === 'host' && this.idle_() && !this.goAt && !this.hold ? Math.max(0, MATCH.need - this.R.players.length) : 0 }; },

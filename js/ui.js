@@ -45,10 +45,10 @@ export class Ui {
   skin(v) { for (const f of this.sk || []) f(v); $('lsk').textContent = SKIN_NAME[v] || '自動'; }
   /** 配對前的提醒。read＝已經同意過，只是再看一次 */
   consent(on, read = this.act.agreed()) { $('consent').hidden = !on; $('match').inert = $('home').inert = on; if (!on) return; $('cono').hidden = read; $('cook').textContent = read ? '知道了' : '同意並配對'; $(read ? 'cook' : 'cono').focus({ preventScroll: true }); }
-  /** 配對等待。r 是 null 代表還在找；wait＝已經等了幾毫秒 */
-  match(r, me, isHost, wait) {
+  /** 配對等待。r 是 null 代表還在找；wait＝已經等了幾毫秒；far＝有別間在等人，但網路連不過去 */
+  match(r, me, isHost, wait, far) {
     const on = r ? r.players.filter(p => p.on).length : 0, w = Math.floor(wait / 1000), full = r?.count > 0; $('mnum').replaceChildren(...(full ? [el('b', '', r.count), ' 秒後開始'] : r ? [el('b', '', `${on}／${MATCH.need}`), ' 人'] : ['正在找人…']));
-    $('mstat').textContent = full ? '人到齊了，準備開打！' : `已等 ${w < 60 ? w + ' 秒' : Math.floor(w / 60) + ' 分 ' + w % 60 + ' 秒'}，滿 ${MATCH.need} 人自動開始`; $('mslow').hidden = full || wait < MATCH.slow;
+    $('mstat').textContent = full ? '人到齊了，準備開打！' : `已等 ${w < 60 ? w + ' 秒' : Math.floor(w / 60) + ' 分 ' + w % 60 + ' 秒'}，滿 ${MATCH.need} 人自動開始`; const alone = far && on < 2; $('mslow').hidden = full || wait < (alone ? 12000 : MATCH.slow); $('mwhy').textContent = alone ? '有人在等，但你們的網路連不起來。可以換成 Wi-Fi 或行動網路再配對，或先玩別的。' : '現在人比較少，要不要先玩別的？';
     const sig = JSON.stringify([r?.players.map(p => [p.id, p.name, p.on, p.own, p.skin]), me, isHost]); if (sig === this.msig) return; this.msig = sig;
     $('mlist').replaceChildren(...Array.from({ length: MATCH.need }, (_, i) => { const p = r?.players[i], li = el('li', p ? p.id === me ? 'me' : p.on ? '' : 'off' : 'none'); if (!p) { li.append(el('span', '', '等人中')); return li; } li.append(face(p.own ? p.skin : null), el('span', '', p.name)); if (p.id === me) li.append(el('em', '', '你')); if (isHost && p.id !== me) { const b = el('button', 'x', '✕'); b.type = 'button'; b.setAttribute('aria-label', '請離 ' + p.name); b.addEventListener('click', () => this.act.kick(p.id)); li.append(b); } return li; }));
   }
@@ -62,8 +62,8 @@ export class Ui {
     $('snum').textContent = o.bots; $('sminus').disabled = o.bots <= 1; $('splus').disabled = all >= GAME.maxPlayers; this.advice('sdev', all);
     $('stip').textContent = `${n} 隻年獸對 ${all - n} 個一般人。` + (o.role === 'nian' ? n > 1 ? `你和 ${n - 1} 個 NPC 當年獸。` : '你是年獸，其他都是 NPC。' : o.role === 'human' ? '年獸由 NPC 當。' : '每一局重新抽誰當年獸。');
   }
-  err(t) { $('herr').textContent = t || ''; }
-  busy(t, p, cancel) { $('busy').hidden = !t; if (t) { $('btext').textContent = t; $('bcancel').hidden = !cancel; const b = $('bbar'); b.parentNode.hidden = p == null; if (p != null) b.style.transform = `scaleX(${p})`; } }
+  err(t) { $('herr').textContent = t || ''; if (t) $('herr').scrollIntoView({ block: 'nearest' }); /* 矮螢幕時說明在卡片最下面，要捲過去才看得到 */ }
+  busy(t, p, cancel, sub) { $('busy').hidden = !t; if (t) { $('btext').textContent = t; $('bsub').textContent = sub || ''; $('bsub').hidden = !sub; $('bcancel').hidden = !cancel; const b = $('bbar'); b.parentNode.hidden = p == null; if (p != null) b.style.transform = `scaleX(${p})`; } }
   ask(v) { $('asktext').textContent = this.act.offline() || this.act.matching() ? '要離開這一局嗎？' : '要離開房間嗎？'; $('ask').hidden = !v; }
   /** 遊戲中排在上方那一欄裡（時間、血量下面），才不會蓋到別的提示 */
   toast(t) { const e = $('toast'), to = document.body.dataset.at === 'game' ? $('hud').querySelector('.top') : document.body; if (e.parentNode !== to) to.append(e); e.textContent = t; e.classList.add('on'); clearTimeout(this.tt); this.tt = setTimeout(() => e.classList.remove('on'), 2600); }

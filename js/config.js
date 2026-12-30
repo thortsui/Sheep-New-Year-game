@@ -113,6 +113,7 @@ export const NET = {
   hold: 10000, choose: 5000,   // 【定】換房主：總共 10 秒，第 5 秒公布人選
   giveUp: 60000,     // 換房主最久等多久
   hidden: 2500,      // 房主切到背景多久就主動交棒
+  try: 11000, tryLong: 60000,   // 加入時最久自動試多久：打房號、找不到；用連結進來或房主沒回應
   dial: 9000, redial: 3500, candDial: 3500, hello: 6000, pending: 40,   // pending 是同時等報到的連線數，要大於 maxPlayers，換房主時大家會一起連過來
   guest: { msg: 2048, cast: 32, rate: 20, burst: 50, castRate: 35, castBurst: 70, strikes: 20, flood: 200 }, // 訪客資料上限
 };

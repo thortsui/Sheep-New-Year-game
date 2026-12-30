@@ -5,8 +5,8 @@ import { NET } from './config.js';
 export class NetError extends Error { constructor(code, msg) { super(msg || WHY[code] || code); this.code = code; } }
 /** 給玩家看的說明；NetError.code、error／end 事件的原因都查這裡。一律用 textContent 顯示 */
 export const WHY = {
-  full: '房間已經滿了（最多 30 人）', version: '遊戲版本不同，請兩邊都重新整理網頁', nobody: '找不到這個房號。請確認號碼，並請房主打開遊戲畫面，不要切到別的 App',
-  unreachable: '連不到房主。請房主打開遊戲畫面，不要切到別的 App；還是不行就連同一個 Wi-Fi 再試', signal: '連不上媒合服務，請稍後再試', lib: '連線程式載入失敗，請重新整理',
+  full: '房間已經滿了（最多 30 人）', version: '遊戲版本不同，請兩邊都重新整理網頁', oldguest: '有人的遊戲版本不同，進不來。請大家都重新整理網頁', nobody: '找不到這個房號。請確認號碼，並請房主打開遊戲畫面，不要切到別的 App',
+  unreachable: '連不到房主。請房主打開遊戲畫面，不要切到別的 App；還是不行就連同一個 Wi-Fi 再試', nat: '找到房主了，但兩邊網路連不起來。請連同一個 Wi-Fi，或換成行動網路再試', signal: '連不上媒合服務。請檢查網路，再按一次', lib: '連線程式載入失敗，請重新整理',
   unsupported: '這個瀏覽器不支援連線功能', code: '房號是 6 位數字', timeout: '一直連不回房間，請重新加入', kicked: '房主請你離開了房間', idle: '你沒有按「再玩一局」，已經離開配對', mfull: '這一間剛好滿了', mbusy: '這一間已經開始了', left: '已離開房間', busy: '現在加入的人太多，請再試一次',
   few: '至少要 2 個人才能開始', volunteer: '自願當年獸的人不夠，請再找人自願，或改用隨機、指定', pick: '請先指定誰當年獸，並至少留 1 個一般人', host: '只有房主可以這樣做',
 };
@@ -32,6 +32,7 @@ export function hash(str) {
 
 /* ================= 傳輸 =================
  * open() → 節點 { addr 自己的位址, online 媒合服務通不通, onlink(link), connect(位址,毫秒)→link, claim(別名,權杖,准許?)→{close(),wake()}, ping()→媒合服務有沒有回應, wake(), close() }
+ * self(id,毫秒)：這個 id 的訊息會不會送到我手上：'me'、'other'（送到別人那裡）、'none'（沒人登記）、null（沒消息）。只看媒合服務，不必真的連通自己
  * link → { send(資料,不可靠?), close(), buffered(), onmessage, onclose }
  * claim：別人用不同權杖占著就丟 taken；同一個權杖可以接手（換房主後拿回原房號）。准許()回 false 時，斷線後不會自動登記回去 */
 
@@ -53,31 +54,35 @@ function wrapConn(c) {
 export function peerTransport(o = {}) {
   const opt = { debug: 0, config: { iceServers: o.ice || PEER.ice }, ...o.peer };
   return { async open() {
-    const Peer = await loadPeer(), all = new Set(); let shut = false;
-    const N = { addr: NET.prefix + 'p-' + hex(12), onlink: null, get online() { return !!(main && main.online); }, wake() { for (const r of all) r.wake(); },
+    const Peer = await loadPeer(), all = new Set(); let shut = false; const t0 = Date.now(), echo = new Set();
+    const N = { addr: NET.prefix + 'p-' + hex(12), onlink: null, took: 0, get online() { return !!(main && main.online); }, wake() { for (const r of all) r.wake(); },
       /** 媒合服務現在真的有回應嗎（WebSocket 斷網後要很久才會發現，所以另外問一次） */
       async ping() { const o = main.peer.options; try { const c = new AbortController(), t = setTimeout(() => c.abort(), 2500), q = await fetch(`${o.secure ? 'https' : 'http'}://${o.host}:${o.port}${o.path}${o.key}/id?ts=${Date.now()}`, { signal: c.signal, cache: 'no-store', referrerPolicy: 'origin-when-cross-origin' }); clearTimeout(t); return q.ok; } catch { return false; } },
       close() { shut = true; for (const r of [...all]) r.close(); },
       async claim(id, token, allow) { const r = reg(id, token, allow); try { await r.ready; } catch (e) { r.close(); throw e; } return r; },
+      async self(id, ms) {
+        if (!main.online) return null; const p = main.peer, c = p.connect(id, { reliable: true, serialization: 'raw' }); if (!c) return null; let no, me, t, w;
+        try { return await new Promise(r => { me = c => { if (c === id) r('me'); }; echo.add(me); no = e => { if (e.type === 'peer-unavailable' && String(e.message).includes(id)) r('none'); }; p.on('error', no); w = setInterval(() => { if (c.peerConnection?.remoteDescription) r('other'); }, 100); t = setTimeout(() => r(null), ms); }); } finally { clearTimeout(t); clearInterval(w); echo.delete(me); p.off('error', no); c.on('error', () => { }); c.close(); }
+      },
       async connect(addr, ms) {
         const end = Date.now() + ms; while (!main.online) { if (shut || Date.now() > end) throw new NetError('signal'); await wait(100); }
-        const p = main.peer, c = p.connect(addr, { reliable: true, serialization: 'raw' }); if (!c) throw new NetError('signal'); const l = wrapConn(c); let t, no;
-        try { await Promise.race([l.ready, new Promise((_, j) => { no = e => { if (e.type === 'peer-unavailable' && String(e.message).includes(addr)) j(new NetError('nobody')); }; p.on('error', no); l.onclose = () => j(new NetError('unreachable')); t = setTimeout(() => j(new NetError('unreachable')), Math.max(300, end - Date.now())); })]); } catch (e) { l.onclose = null; l.close(); throw e; } finally { clearTimeout(t); p.off('error', no); }
+        const p = main.peer, c = p.connect(addr, { reliable: true, serialization: 'raw' }); if (!c) throw new NetError('signal'); const l = wrapConn(c), why = () => new NetError(c.peerConnection?.remoteDescription ? 'nat' : 'unreachable'); let t, no;   // 對方有回話卻連不通，就是兩邊的網路不能直連
+        try { await Promise.race([l.ready, new Promise((_, j) => { no = e => { if (e.type === 'peer-unavailable' && String(e.message).includes(addr)) j(new NetError('nobody')); }; p.on('error', no); l.onclose = () => j(why()); t = setTimeout(() => j(why()), Math.max(300, end - Date.now())); })]); } catch (e) { l.onclose = null; l.close(); throw e; } finally { clearTimeout(t); p.off('error', no); }
         l.onclose = null; return l;
       } };
-    /** 在媒合服務登記一個 id，斷線自動重登。舊登記還沒清掉時伺服器不會回 OPEN，所以 4 秒沒消息就斷開再來 */
+    /** 在媒合服務登記一個 id，斷線自動重登。舊登記還沒清掉時伺服器不會回 OPEN，所以 4 秒沒消息就斷開再來；也可能只是網路慢，所以每次多等 2 秒 */
     function reg(id, token, allow = () => true) {
-      let peer, dead = false, tries = 0, dog = 0, retry = 0, up, fail; const r = { ready: new Promise((a, b) => { up = a; fail = b; }), online: false, get peer() { return peer; }, /** 讓出這個 id，但經由它連進來的人不斷線（destroy 會全斷） */ release() { dead = true; r.online = false; clearTimeout(dog); clearTimeout(retry); if (!peer.destroyed && !peer.disconnected) peer.disconnect(); }, wake() { if (dead) return; tries = 0; if (peer.destroyed) return make(); if (!peer.disconnected) peer.disconnect(); again(0); }, close() { dead = true; r.online = false; all.delete(r); clearTimeout(dog); clearTimeout(retry); peer && peer.destroy(); } }; r.ready.catch(() => { }); all.add(r);
-      const quit = c => { if (fail) { const f = fail; up = fail = null; f(new NetError(c)); r.close(); } }, guard = () => { clearTimeout(dog); dog = setTimeout(() => { if (dead || peer.open) return; if (fail && ++tries > 5) return quit('signal'); if (!peer.destroyed && !peer.disconnected) peer.disconnect(); again(300); }, 4000); };
-      const again = ms => { clearTimeout(retry); retry = setTimeout(() => { if (dead || !allow()) return; if (peer.destroyed) return make(); if (peer.disconnected) try { peer.reconnect(); } catch { } guard(); }, ms); };
+      let peer, dead = false, tries = 0, n = 0, dog = 0, retry = 0, up, fail; const r = { ready: new Promise((a, b) => { up = a; fail = b; }), online: false, get peer() { return peer; }, /** 讓出這個 id，但經由它連進來的人不斷線（destroy 會全斷） */ release() { dead = true; r.online = false; clearTimeout(dog); clearTimeout(retry); if (!peer.destroyed && !peer.disconnected) peer.disconnect(); }, wake() { if (dead) return; tries = 0; if (peer.destroyed) return make(); if (!peer.disconnected) peer.disconnect(); again(0); }, close() { dead = true; r.online = false; all.delete(r); clearTimeout(dog); clearTimeout(retry); peer && peer.destroy(); } }; r.ready.catch(() => { }); all.add(r);
+      const quit = c => { if (fail) { const f = fail; up = fail = null; f(new NetError(c)); r.close(); } }, guard = () => { clearTimeout(dog); dog = setTimeout(() => { if (dead || peer.open) return; if (fail && ++n > 3) return quit('signal'); n = Math.min(n + (fail ? 0 : 1), 4); if (!peer.destroyed && !peer.disconnected) peer.disconnect(); again(300); }, 4000 + 2000 * n); };
+      const again = ms => { clearTimeout(retry); retry = setTimeout(() => { if (dead || (!fail && !allow())) return; /* 第一次登記還沒成功時一定要重試，不然會永遠等下去 */ if (peer.destroyed) return make(); if (peer.disconnected) try { peer.reconnect(); } catch { } guard(); }, ms); };
       const make = () => { const p = peer = new Peer(id, token ? { ...opt, token } : opt); guard();
-        p.on('open', () => { if (p !== peer || dead) return; clearTimeout(dog); clearTimeout(retry); tries = 0; r.online = true; if (up) { const u = up; up = fail = null; u(r); } });
-        p.on('connection', c => { const l = wrapConn(c); l.ready.then(() => { if (shut || dead || !N.onlink) return l.close(); N.onlink(l); l.flush(); }); });
-        p.on('error', e => { if (e.type === 'unavailable-id') { if (fail) quit('taken'); else { p.destroy(); again(3000); } } else if (e.type === 'browser-incompatible') quit('unsupported'); });
+        p.on('open', () => { if (p !== peer || dead) return; clearTimeout(dog); clearTimeout(retry); tries = n = 0; r.online = true; if (up) { const u = up; up = fail = null; u(r); } });
+        p.on('connection', c => { if (c.peer === N.addr) { for (const f of echo) f(id); c.on('error', () => { }); c.close(); return; } const l = wrapConn(c); l.ready.then(() => { if (shut || dead || !N.onlink) return l.close(); N.onlink(l); l.flush(); }); });
+        p.on('error', e => { if (e.type === 'unavailable-id') { if (fail) quit('taken'); else setTimeout(() => again(3000));   /* 被別人占走了：只重試登記，不能 destroy，經由它連進來的人會全斷 */ } else if (e.type === 'browser-incompatible') quit('unsupported'); });
         p.on('disconnected', () => { if (p !== peer || dead) return; r.online = false; if (++tries > 6 && fail) return quit('signal'); again(Math.min(8000, 400 * 2 ** tries)); }); }; // 只是和媒合服務斷線，已連上的玩家不受影響
       make(); return r;
     }
-    const main = reg(N.addr); try { await main.ready; } catch (e) { N.close(); throw e; } return N;
+    const main = reg(N.addr); try { await main.ready; } catch (e) { N.close(); throw e; } N.took = Date.now() - t0; return N;
   } };
 }
 
@@ -98,6 +103,7 @@ export class FakeNet {
         const addr = NET.prefix + 'p-' + hex(12), mine = new Set([addr]); let shut = false;
         const N = T.node = { addr, onlink: null, get online() { return !T.down && !shut; }, async ping() { await wait(net.lag() * 2); return !T.down && !shut; }, wake() { if (!shut && !T.down) net.ids.set(addr, { T, N, token: addr }); }, close() { shut = true; for (const i of mine) if (net.ids.get(i)?.N === N) net.ids.delete(i); for (const l of [...T.links]) l.close(); },
           async claim(id, token) { await wait(net.lag() * 2); if (T.down || shut) throw new NetError('signal'); const o = net.ids.get(id); if (o && o.token !== token) throw new NetError('taken'); const E = { T, N, token }; net.ids.set(id, E); mine.add(id); return { wake() { }, close() { mine.delete(id); if (net.ids.get(id) === E) net.ids.delete(id); } }; },
+          async self(id, ms) { net.dials++; await wait(net.lag() * 2); const o = net.ids.get(id); if (T.down || shut || (o && o.T.down)) { await wait(ms); return null; } return !o ? 'none' : o.N === N ? 'me' : 'other'; },
           async connect(id, ms) {
             net.dials++; const t0 = Date.now(); await wait(net.lag() * 2); if (T.down || shut) { await wait(Math.max(0, ms - (Date.now() - t0))); throw new NetError('signal'); } const o = net.ids.get(id); if (!o) throw new NetError('nobody');
             if (!net.ok(T, o.T)) { await wait(Math.max(0, ms - (Date.now() - t0))); throw new NetError('unreachable'); } await wait(net.lag() * 3); if (!net.ok(T, o.T) || !o.N.onlink) throw new NetError('unreachable');
