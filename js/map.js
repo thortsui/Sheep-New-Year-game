@@ -145,9 +145,9 @@ export function buildMap() {
   function halos() {
     for (const m of lamps) { const p = new T.Vector3(0, .17, 0).applyMatrix4(m), s = [0, 1, 2, 3].find(i => { const a = [-p.z, -p.x, p.z, p.x][i]; return p.y < 3 && a > W - 1.2; }); glows.push([p, s ?? 4]); }
     const on = new Float32Array(7).fill(1), g = new T.BufferGeometry().setFromPoints(glows.map(q => q[0])); g.setAttribute('grp', new T.Float32BufferAttribute(glows.map(q => q[1]), 1));
-    const px = { value: 1 }, o = new T.Points(g, new T.ShaderMaterial({ uniforms: { on: { value: on }, px }, transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending,
+    const px = { value: 1 }, o = new T.Points(g, new T.ShaderMaterial({ uniforms: { on: { value: on }, px }, transparent: true, depthWrite: false, fog: false,
       vertexShader: 'uniform float on[7],px;attribute float grp;void main(){vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=on[int(grp+.5)]*min(1.7*px/-m.z,px*.4);if(on[int(grp+.5)]<.5)gl_Position=vec4(2.,2.,2.,1.);}',
-      fragmentShader: 'void main(){float d=1.-min(1.,length(gl_PointCoord-.5)*2.);gl_FragColor=vec4(vec3(1.,.2,.05)*d*d*.3,1.);\n#include <colorspace_fragment>\n}' }));
+      fragmentShader: 'void main(){float d=1.-smoothstep(0.,1.,length(gl_PointCoord-.5)*2.);gl_FragColor=vec4(1.,.2,.03,d*d*.62);\n#include <colorspace_fragment>\n}' }));
     o.name = 'map_halo'; o.frustumCulled = false; o.renderOrder = 1; root.userData.halo = { on, px }; return o;
   }
 

@@ -19,7 +19,7 @@ export class Hud {
     this.rageBox = box('rage', 'display:none;padding:3px 16px 7px;border-radius:12px;background:#b3120c;box-shadow:inset 0 0 0 2px #ffd257,0 3px 8px rgba(40,6,2,.45);color:#fff3c8;text-align:center;font-weight:900;font-size:18px;line-height:1.35;white-space:nowrap', this.root.querySelector('.top'), '<span></span><i style="display:block;height:6px;border-radius:3px;background:#ffd257;transform-origin:left"></i>');
     this.rise = box('rise', 'position:absolute;left:50%;top:max(57%,calc(var(--tb,0px) + 98px));transform:translate(-50%,-50%);display:none;padding:4px 20px 9px;border-radius:14px;background:rgba(60,14,8,.84);box-shadow:inset 0 0 0 2px #ffc861;color:#fff3d6;text-align:center;font-weight:900;font-size:22px;line-height:1.35;white-space:nowrap;font-variant-numeric:tabular-nums', this.root, '<span></span><i style="display:block;height:6px;border-radius:3px;background:#ffc861;transform-origin:left"></i>');
     // 上方那一欄變高變矮時，中間的提示字跟著往下讓；只有大小真的變了才會執行
-    this.top = this.root.querySelector('.top'); this.zones = []; this.zoneT = this.sayT = 0; new ResizeObserver(() => { this.root.style.setProperty('--tb', (this.top.offsetHeight ? this.top.offsetTop + this.top.offsetHeight : 0) + 'px'); this.zoneT = 0; }).observe(this.top);
+    this.top = this.root.querySelector('.top'); this.zones = []; this.zoneT = this.sayT = 0; new ResizeObserver(() => { this.root.style.setProperty('--tb', (this.top.offsetHeight ? this.top.offsetTop + this.top.offsetHeight : 0) + 'px'); this.zoneT = 0; if (this.last?.[1].length) this.names(...this.last); /* 訊息跟著往下移，名字同一格就要避開，不能等下一格 */ }).observe(this.top);
     const fit = () => { this.w = innerWidth; this.h = innerHeight; this.zoneT = 0; }; fit(); addEventListener('resize', fit);
   }
   setRole(k) {
@@ -62,11 +62,11 @@ export class Hud {
   measure(now) {
     if (now < this.zoneT) return; this.zoneT = now + 200; const L = this.zones = [], add = e => { const r = e.getBoundingClientRect(); if (r.width > 0) L.push([r.left - 3, r.top - 2, r.right + 3, r.bottom + 2]); };
     for (const e of document.querySelectorAll('#timer,#foes .foe,#buff,#dizzy,#rage,#role,.top #toast,#rise,#skills button,#tools button,#stick,#aimpad,#acancel,#result .card,.veil .card')) add(e);
-    const s = $('say'); if (s.classList.contains('on') && now - this.sayT < 1400) { const w = s.offsetWidth / 2 + 3, h = s.offsetHeight / 2 + 2, x = s.offsetLeft, y = s.offsetTop; L.push([x - w, y - h, x + w, y + h]); } if (this.cn) { const c = $('count'), r = c.getBoundingClientRect(), f = parseFloat(getComputedStyle(c).fontSize), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2, w = f * ('' + this.cn).length * .55; if (r.width) L.push([x - w, y - f * .6, x + w, y + f * .6]); }
+    const s = $('say'); if (s.classList.contains('on')) { const w = s.offsetWidth / 2 + 3, h = s.offsetHeight / 2 + 2, x = s.offsetLeft, y = s.offsetTop; L.push([x - w, y - h, x + w, y + h]); } if (this.cn) { const c = $('count'), r = c.getBoundingClientRect(), f = parseFloat(getComputedStyle(c).fontSize), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2, w = f * ('' + this.cn).length * .55; if (r.width) L.push([x - w, y - f * .6, x + w, y + f * .6]); }
   }
   /** 頭頂名字。擠在一起時往上錯開，沒位置就先不顯示：自己、年獸、離鏡頭近的優先。寬度用字數估，不碰版面 */
-  names(view, list, me, nameOf) {
-    const seen = new Set(), now = performance.now(), put = this.put ||= []; put.length = 0; for (const a of list) {
+  names(view, list, me, nameOf) { this.last = [view, list, me, nameOf];
+    const seen = new Set(), now = performance.now(), put = this.put ||= []; if (this.sayT && now - this.sayT >= 1300) { this.sayT = this.zoneT = 0; $('say').classList.remove('on'); } /* 訊息和名字的避讓一起結束；減少動態效果時也才會收掉 */ put.length = 0; for (const a of list) {
       const o = view.actors.get(a.id); if (!o) continue; let e = this.labels.get(a.id); if (!e) { e = { d: document.createElement('div'), nm: null, on: null, slot: 0, free: 0 }; $('labels').append(e.d); this.labels.set(a.id, e); } seen.add(a.id);
       const g0 = this.tags.get(a.id), lie = a.id !== me && (a.act === 'fly' || a.act === 'down') ? Math.ceil(HUMAN.up - a.actT - .001) : 0; if (g0 && now > g0.until) this.tags.delete(a.id);
       const nm = nameOf(a.id) + (lie > 0 ? `　${lie} 秒後起身` : this.tags.has(a.id) ? '　' + g0.text : ''), nian = a.role === 'nian', c = (nian ? 'nian' : '') + (a.id === me ? ' me' : ''); if (e.nm !== nm) { e.d.textContent = e.nm = nm; e.em = 0; for (const ch of nm) e.em += ch > '\u2e7f' ? 1 : .62; } if (e.c !== c) e.d.className = e.c = c;

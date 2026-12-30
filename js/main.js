@@ -28,7 +28,7 @@ async function newer() { try { const t = await (await fetch('js/config.js?t=' + 
 /** 換成新版。單純重新整理最多 10 分鐘內還會拿到瀏覽器存的舊檔，所以先把程式檔重抓一次。同一版只自動換一次，才不會一直重載 */
 async function update(v, code) {
   const no = () => { ui.busy(null); ui.err('遊戲有新版本，請關掉這個分頁，過幾分鐘再打開'); }; try { if (sessionStorage.getItem('sheepUpdate') === '' + v) return no(); sessionStorage.setItem('sheepUpdate', v); } catch { return no(); }
-  ui.busy('正在換成新版', null, false, '換好之後，請再按一次。'); const l = new Set([location.pathname, ...performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(location.origin) && /\.(js|css)$/.test(u))]); await Promise.all([...l].map(u => fetch(u, { cache: 'reload' }).catch(() => { }))); if (code) location.replace(location.pathname + '?room=' + code); else location.reload();
+  ui.busy('正在換成新版', null, false, '換好之後，請再按一次。'); const l = new Set([location.pathname, ...performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(location.origin) && /\.(js|css)$/.test(u))]); await Promise.race([Promise.all([...l].map(u => fetch(u, { cache: 'reload' }).catch(() => { }))), new Promise(r => setTimeout(r, 15000))]);   /* 這個畫面不能取消，所以不能無限等 */ if (code) location.replace(location.pathname + '?room=' + code); else location.reload();
 }
 
 const act = {
@@ -61,7 +61,8 @@ const act = {
   drop() { const x = this.pend; this.pend = null; x?.leave(); }, cancel() { seq++; this.drop(); ui.busy(null); }, clearLink() { const u = new URLSearchParams(location.search); u.delete('room'); try { history.replaceState(null, '', location.pathname + (u.size ? '?' + u : '')); } catch { } },
   volunteer() { s?.setVolunteer(!meP()?.volunteer); }, start() { s?.start(); }, restart() { s?.restart(); }, toLobby() { if (s?.mt) s.leave(); else if (s?.offline) { s.leave(); soloScreen(); } else s?.toLobby(); }, kick(id) { s?.kick(id); }, pick(o) { if (s?.isHost) s.setPick(o); },
   toggle(id) { const p = room().pick, l = p.ids.includes(id) ? p.ids.filter(i => i !== id) : [...p.ids, id]; if (l.length > GAME.maxNian) return ui.toast(`最多指定 ${GAME.maxNian} 隻年獸`); s.setPick({ mode: 'manual', ids: l }); },
-  leave() { s?.leave(); },
+  /** 畫面一換，連點的第二下會按到首頁的按鈕，所以先擋一下 */
+  leave() { if (!s) return; s.leave(); guide.shield(300); },
 };
 const guide = new Guide(act, () => briefClosed()); for (const i of ['bguide', 'mguide']) $(i).addEventListener('click', () => { act.click(); guide.show(); $('match').inert = true; }); { const f = guide.hide; guide.hide = function () { f.call(this); $('match').inert = false; }; }
 /** 朋友加入後自動跳一次玩法；同一間房只跳一次，重新整理也不再跳。房主不跳，因為要給人掃 QR Code */
@@ -105,7 +106,7 @@ setInterval(waiting, 500);
 /** 電腦模式的設定畫面，背景和首頁一樣 */
 function soloScreen() { home(); mode = 'solo'; document.body.dataset.at = 'solo'; ui.screen('solo'); ui.solo(); }
 function phase(p) {
-  if (p !== 'lobby') guide.hide(); if (p === 'countdown' && s.offline && ['nian', 'human'].includes(meP()?.role)) guide.start(meP().role); else guide.end();   // 房主一開始，玩法頁就自動關掉
+  if (p !== 'lobby') { guide.hide(); ui.consent(false); } if (p === 'countdown' && s.offline && ['nian', 'human'].includes(meP()?.role)) guide.start(meP().role); else guide.end();   // 房主一開始，玩法頁就自動關掉
   if (p === 'lobby' && s.mt) seeking();
   else if (p === 'lobby') { mode = 'lobby'; snd.music(true); view.fx.clear(); view.snap = true; view.shift(0, 0); hud.show(false); document.body.dataset.at = 'lobby'; ui.screen('lobby'); }
   else if (p === 'countdown' || p === 'play') {
@@ -128,7 +129,7 @@ function event(e) {
   else if (e.t === 'butt') snd.play('butt', v);
   else if (e.t === 'stun') snd.play('stun', e.id === me ? .9 : v * .6);
   else if (e.t === 'giftdrop') snd.play('giftdrop', v); else if (e.t === 'gift') { F.gift(e.x, e.z); snd.play('gift', e.by === me ? 1 : v * .6); if (e.kind === 'rage') { rage.start(); snd.play('rage'); hud.say('狂暴模式！', `${GIFT.time.rage} 秒內大家的技能都沒有冷卻`); navigator.vibrate?.(60); } else if (e.by === me) { hud.say(BUFF[e.kind]?.[1] || '拿到紅包！'); navigator.vibrate?.(30); } }
-  else if (e.t === 'throw') snd.play('throw', v); else if (e.t === 'rocket') { F.rocketLaunch(e.x, e.z, e.yaw); snd.play('rocket', v); } else if (e.t === 'pickup') { F.P.glow.add(e.x, .6, e.z, { s0: .5, s1: 1.8, life: .35, color: '#fff0c8', vy: 1 }); if (e.by === me) { snd.play('pickup'); hud.say('撿到羊毛'); } } else if (e.t === 'dead') { F.boom(e.x, 1, e.z, 2.6); F.wool(e.x, 1.2, e.z); F.scraps(e.x, 1.5, e.z, 60, 6, 8); snd.play('dead', v); hud.say(e.id === me ? '你倒下了，改為旁觀' : `${nameOf(e.id)} 被炸倒了！`); if (e.id === me) input.enable(false); }
+  else if (e.t === 'throw') snd.play('throw', v); else if (e.t === 'rocket') { F.rocketLaunch(e.x, e.z, e.yaw); snd.play('rocket', v); } else if (e.t === 'pickup') { F.P.glow.add(e.x, .6, e.z, { s0: .5, s1: 1.8, life: .35, color: '#ffb41e', vy: 1 }); if (e.by === me) { snd.play('pickup'); hud.say('撿到羊毛'); } } else if (e.t === 'dead') { F.boom(e.x, 1, e.z, 2.6); F.wool(e.x, 1.2, e.z); F.scraps(e.x, 1.5, e.z, 60, 6, 8); snd.play('dead', v); hud.say(e.id === me ? '你倒下了，改為旁觀' : `${nameOf(e.id)} 被炸倒了！`); if (e.id === me) input.enable(false); }
 }
 /** 螢幕方向換成世界方向；沒推搖桿時維持原本面向 */
 function sendInput() { const i = input.read(), l = Math.min(1, Math.hypot(i.x, i.y)), c = view.camYaw; let mx = 0, mz = 0; if (l > .05) { const a = c - Math.atan2(i.x, i.y); mx = Math.sin(a) * l; mz = Math.cos(a) * l; face = a; } s.input({ mx, mz, yaw: face }); }
@@ -139,7 +140,7 @@ function loop(now) {
   const r = room(), live = s && r && r.phase !== 'lobby'; if (live && !mig && seated()) sendInput(); const f = live ? s.frame(now) : null; if (s && !live) s.frame(now); const cut = !live && !!room() && room().phase !== 'lobby'; if (!s) mig = null;   // cut：配對滿了，就在這一格開局
   if (live && f.actors.length) frame = f; else if (!live) frame = menu; const a = live ? frame.actors.find(a => a.id === s.me) : null; if (a && a !== lastMine) { if (!lastMine || ['fly', 'down', 'charge', 'dash'].includes(a.act)) face = !lastMine && a.role === 'nian' && a.act === 'idle' ? Math.atan2(-a.x, -a.z) : a.yaw; lastMine = a; }
   // 腳步與衝刺的揚塵
-  if (live && (dustT -= dt) <= 0) { dustT = .07; for (const b of frame.actors) { const v = Math.hypot(b.vx, b.vz), P = view.fx.P; if (b.act === 'charge' || b.act === 'dash') { P.foot.add(b.x, .05, b.z, { s0: 1, s1: b.role === 'nian' ? 3.4 : 2, life: .5, vy: .3, ry: Math.random() * 6, color: '#ffe0c6' }); if (b.act === 'charge') P.trail.add(b.x, .02, b.z, { s0: .5, s1: 1.1, life: .4, ry: b.yaw, color: '#ffdcc0' }); } else if (v > 3 && b.act === 'run' && Math.random() < .22) P.foot.add(b.x, .03, b.z, { s0: .5, s1: 1.1, life: .35, ry: Math.random() * 6, color: '#f0cdb0' }); } }
+  if (live && (dustT -= dt) <= 0) { dustT = .07; for (const b of frame.actors) { const v = Math.hypot(b.vx, b.vz), P = view.fx.P; if (b.act === 'charge' || b.act === 'dash') { P.foot.add(b.x, .05, b.z, { s0: 1, s1: b.role === 'nian' ? 3.4 : 2, life: .5, vy: .3, ry: Math.random() * 6, color: '#ffe0c6' }); if (b.act === 'charge') P.smoke.add(b.x, .3, b.z, { s0: .5, s1: 1.1, life: .4, ry: Math.random() * 6, color: '#fff0dc' }); } else if (v > 3 && b.act === 'run' && Math.random() < .22) P.foot.add(b.x, .03, b.z, { s0: .5, s1: 1.1, life: .35, ry: Math.random() * 6, color: '#f0cdb0' }); } }
   const win = r?.result?.winner, watch = a && a.act !== 'dead' && r.phase !== 'result', best = win && frame.actors.find(b => b.id === s.me && b.role === win) || win && frame.actors.find(b => b.role === win && b.act !== 'dead') || a; if (input.aim) { input.aimKeys(dt); if (!canAim(a)) input.aimEnd(false); } view.update(mig ? 0 : dt, frame, { me: r?.phase === 'result' ? best?.id : s?.me, skinOf, mode: !live ? 'menu' : r.phase === 'result' ? 'result' : watch ? 'follow' : 'watch', mood: r?.phase === 'result' ? b => ['dead', 'fly', 'down'].includes(b.act) ? null : b.role === win ? 'cheer' : 'sad' : null }); if (cut) view.snap = true;
   if (input.aim) { const g = view.at(s.me); if (g) view.fx.aim(aims(input.aim, g, a)); }
   if (live && r.phase !== 'result') { hud.update(f, s.me, nameOf); if (r.phase === 'countdown' && f.pre > 0) { if ((guide.brief ? guide : hud).count('' + Math.ceil(f.pre))) snd.play('tick'); } if (mode === 'game' && r.phase === 'play') snd.music(true, !mig && f.timeLeft <= 10); if (roleTip > 0 && (roleTip -= dt) <= 0) hud.tip(); if (a?.act === 'dead' && input.on) input.enable(false); }

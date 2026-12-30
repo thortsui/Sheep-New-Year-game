@@ -243,7 +243,7 @@ export class Sim {
       }
     }
   }
-  /** 年獸被炸到：變大時第一下只記著（dent），第二下才扣血；每一下都有短暫無敵，三連發同時炸到只算一下。扣血後再往爆炸的反方向推一小段。幾乎正中時改用飛行方向（鞭炮用丟的人到年獸的方向）。衝撞從預警到衝完不推，免得和畫好的預警線不一致 */
+  /** 年獸被炸到：變大時第一下只記著（dent），第二下才扣血；被炸後沒有無敵（NIAN.safe 是 0），三連發同時炸到算三下。扣血後再往爆炸的反方向推一小段。幾乎正中時改用飛行方向（鞭炮用丟的人到年獸的方向）。衝撞從預警到衝完不推，免得和畫好的預警線不一致 */
   hurt(n, by, p, q) {
     n.inv = NIAN.safe; if (n.buff === 'big' && ++n.dent < GIFT.bigHits) { this.emit('dent', { x: n.x, y: 1, z: n.z, id: n.id, by: by ? by.id : 0 }); return; }
     n.dent = 0; n.hp--; if (by) by.hits++; this.emit('hit', { x: n.x, y: 1, z: n.z, id: n.id, by: by ? by.id : 0, hp: n.hp }); this.drop(n);

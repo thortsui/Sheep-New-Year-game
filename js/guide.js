@@ -39,7 +39,8 @@ export class Guide {
     addEventListener('keydown', e => { if (!(this.open || this.brief) || !$('ask').hidden || !$('migrate').hidden) return; if (e.key === 'Escape') { e.preventDefault(); this.shut(); } else if (this.brief) return; else if (e.key === 'ArrowRight') { e.preventDefault(); this.to(this.page + 1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); this.to(this.page - 1); } });
   }
   /** 玩家自己關掉。擋住 0.35 秒，連點兩下的第二下才不會按到底下的按鈕或搖桿 */
-  shut() { const b = this.brief; if (!b && !this.open) return; this.hide(); this.end(); const s = $('shield'); s.hidden = false; clearTimeout(this.st); this.st = setTimeout(() => s.hidden = true, 350); if (b) this.onSkip(); }
+  shut() { const b = this.brief; if (!b && !this.open) return; this.hide(); this.end(); this.shield(350); if (b) this.onSkip(); }
+  shield(ms) { const s = $('shield'); s.hidden = false; clearTimeout(this.st); this.st = setTimeout(() => s.hidden = true, ms); }
   mark(i) { i = Math.max(0, Math.min(this.pages.length - 1, i)); this.page = i; $('gnow').textContent = this.pages[i].getAttribute('aria-label'); this.dots.forEach((d, j) => d.classList.toggle('on', i === j)); $('gprev').disabled = i === 0; $('gnext').textContent = i === this.pages.length - 1 ? '知道了' : '下一頁'; this.pages.forEach((p, j) => p.setAttribute('aria-hidden', j !== i)); }
   to(i, now) { i = Math.max(0, Math.min(this.pages.length - 1, i)); this.track.scrollTo({ left: i * this.track.clientWidth, behavior: now ? 'instant' : 'smooth' }); if (now) this.mark(i); }
   /** 等待室的玩法頁。開著時後面的等待室不能按，也不會被 Tab 選到 */

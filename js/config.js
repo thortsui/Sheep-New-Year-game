@@ -1,7 +1,7 @@
 // 所有可調的數值都在這裡。距離公尺、時間秒（NET 是毫秒）。
 // 【定】＝使用者決定，不可自行更改；其餘是建議值，可以調。規則說明見 docs/遊戲規格.md
 
-export const VERSION = '10';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
+export const VERSION = '11';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
 
 /** 場地：以原點為中心的正方形，角色中心可走 ±half。blocks 是障礙物（擋人、擋衝撞、擋沖天炮）；h 是畫面用的參考高度 */
 export const ARENA = {
@@ -38,12 +38,12 @@ export const HUMAN = {
 };
 
 export const NIAN = {
-  r: 0.8, speed: HUMAN.speed * 1.5,   // 【定】一般人的 1.5 倍
+  r: 0.8, speed: HUMAN.speed * 1.7,   // 【定】一般人的 1.7 倍（2026-12-30 從 1.5 調高，不然人一衝刺就追不上）
   cd: [5, 0, 10],    // 【定】衝撞、頂、變澎
   charge: { warn: .55, dist: 9, time: 0.5, width: 2.2, guard: true },   // 【定】guard：衝出去的這 0.5 秒炸不到（準備時照樣會扣血）
   butt: { total: .32, r: 2.4, angle: Math.PI },  // 【定】沒有前搖，按下立刻判定；total 是打完後收招的時間（不能走路、不能用技能），縮小時減半。【定】angle 是總張角：正前方 180 度（左右各 90 度）
   puff: { time: 1.5, r: 2, h: 3.4, push: [.1, 1.2], move: 0.55, back: { fly: .9, high: 2 } },   // r、h 是反彈的範圍與高度，push 是第幾秒到第幾秒會把 r 內的人彈開（脹開到漏氣前），move 是期間移動速度倍率，back 是彈回去的鞭炮
-  safe: 0.6,         // 被炸到後的無敵時間
+  safe: 0,           // 【定】被炸到後的無敵時間。0＝可以一直連炸，每一下都扣血；暈眩另外有 stun.immune，不會連續暈
   push: { dist: 1.5, time: .18 },   // 【定】被炸到扣血時往後推幾公尺；time 是幾秒內推完
   stun: { time: .5, immune: 2.5, again: false },   // 【定】後退完再暈幾秒。【建議】immune 是暈完後幾秒內不會再暈（照樣扣血和後退）；again 是暈的時候再被炸要不要重新計時
   cool: { from: 4, step: 0.06, min: 0.5 },   // 超過 from 個一般人後，每人少 step，最低 min

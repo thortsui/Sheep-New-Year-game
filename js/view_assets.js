@@ -8,7 +8,7 @@ const BASE = new URL('../', import.meta.url).href;
 export const url = p => BASE + p;
 /** 四種人物；session 給的 skin 是 0～3 的編號，也接受檔名 */
 export const SKINS = ['hero_class_rocket_1', 'people_villager_firework', 'hero_class_lion_2', 'newyear_tw_beehiveman'];
-const LITE = [...SKINS, 'nian_sheep', 'wool_ball', 'fx_wool_burst_1', 'fx_wool_burst_2', 'fx_wool_burst_3', 'cracker', 'cracker_string', 'firework_box', 'rocket', 'fx_fw_heart', 'fx_fw_palm', 'fx_fw_peony', 'fx_fw_ring', 'fx_fw_willow', 'fx_fw_burst', 'fx_confetti', 'fx_smoke_puff', 'fx_spark_spray', 'fx_dust_foot', 'fx_dust_trail', 'fx_speed_lines', 'fx_speed_tunnel', 'fx_wind_dash_1', 'fx_wind_dash_2', 'fx_wind_dash_3'];
+const LITE = [...SKINS, 'nian_sheep', 'wool_ball', 'cracker', 'cracker_string', 'firework_box', 'rocket', 'fx_fw_heart', 'fx_fw_palm', 'fx_fw_peony', 'fx_fw_ring', 'fx_fw_willow', 'fx_fw_burst'];
 const MAP = ['he_wall', 'he_door', 'he_win_glaze', 'he_screen', 'he_post', 'couplets', 'lantern_round', 'lantern_palace', 'stone_lion', 'kumquat', 'fu_sign', 'censer', 'bg_guanyin', 'bg_shizi', 'bg_gulou'];
 
 const lib = new Map(); export const MAT = {}, TEX = {};
@@ -20,7 +20,7 @@ function materials() {
   MAT.gold = S({ roughness: .38, metalness: .25, emissive: '#5a3208', emissiveIntensity: .5 }, 'clay', null, .3);
   MAT.glow = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(1.5, 1.15, .8) }); MAT.lamp = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(1.3, 1, .8) });
   MAT.body = S({ roughness: .8 }, 'cloth', null, .55); MAT.wool = S({ roughness: .95 }, 'knit', null, .8); MAT.horn = S({ roughness: .7 }, 'fur', null, .5); MAT.prop = S({ roughness: .7 }, 'paper', null, .35);
-  MAT.puff = new T.MeshLambertMaterial({ vertexColors: true, emissive: '#5a2f1c', emissiveIntensity: .6 }); MAT.flat = new T.MeshBasicMaterial({ vertexColors: true }); MAT.fx = new T.MeshBasicMaterial({ vertexColors: true });
+  MAT.flat = new T.MeshBasicMaterial({ vertexColors: true }); MAT.fx = new T.MeshBasicMaterial({ vertexColors: true });
 }
 /** 烤光用：材質本身的顏色乘上底圖的平均色（遠看看不出底圖的紋路） */
 export function flat(m) {
@@ -41,7 +41,7 @@ const RED = {
   'hero_class_rocket_1/face': null, 'people_villager_firework/face': null, 'hero_class_lion_2/face': null, 'newyear_tw_beehiveman/face': null,
   hero_class_rocket_1: [red(30)], people_villager_firework: [red(190, .85, .95)], hero_class_lion_2: [red(28, 1.15, 1.45)], newyear_tw_beehiveman: [red(43, .95, 1.1)],
   // 年獸羊：火焰毛和臉上的紋換成橘金；臉和腿調白，角和蹄維持金色。羊毛另外用 WOOLY 染紅
-  nian_sheep: [red(29, 1.05, 1.15), [21, 62, .45, 42, 1.05, 1.08], [15, 62, .1, 38, .4, 1.06]], wool_ball: AMBER, firework_box: [[-40, -9, .3, 36, 1.2, 1.1], red(186, .8, .95)], rocket: AMBER, fx_confetti: AMBER,
+  nian_sheep: [red(29, 1.05, 1.15), [21, 62, .45, 42, 1.05, 1.08], [15, 62, .1, 38, .4, 1.06]], wool_ball: AMBER, firework_box: [[-40, -9, .3, 36, 1.2, 1.1], red(186, .8, .95)], rocket: AMBER,
   // 四合院：牆裙土灰；門窗柱子（'*'）朱漆、燈籠亮紅、春聯和福字紅底金字
   'he_wall/stone': TAN, 'he_door/stone': TAN, 'he_screen/stone': TAN, 'he_win_glaze/stone': TAN,
   'couplets/paper': [red(2, 1.2, 1.05), [21, 65, .3, 45, .85, 1.9]], 'fu_sign/cloth': [red(2, 1.2, 1.1)], 'fu_sign/gold': [[0, 65, .2, 45, .85, 1.9]],
@@ -49,7 +49,7 @@ const RED = {
 };
 const s2l = v => v < .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, l2s = v => v < .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055;
 /** 大紅羊毛：模型裡米白色的毛（飽和度低）換成大紅，暗部也留住亮度才不會糊成黑色；金色渦紋和火焰毛飽和度高，不受影響 */
-const WOOLY = /^(nian_sheep|wool_ball|fx_wool_burst_\d)\/wool$/, wooly = x => { const v = .2 + .66 * x; return [v, v * .05, v * .09]; };
+const WOOLY = /^(nian_sheep|wool_ball)\/wool$/, wooly = x => { const v = .2 + .66 * x; return [v, v * .05, v * .09]; };
 function recolor(name, geos) {
   for (const k in geos) {
     const id = name + '/' + k, rules = id in RED ? RED[id] : name in RED ? RED[name] : RED['*'], c = geos[k].attributes.color.array, wool = WOOLY.test(id); if (!rules) continue;
