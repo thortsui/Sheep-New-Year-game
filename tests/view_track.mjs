@@ -20,7 +20,7 @@ await Promise.all(sizes.map(async ([w, h]) => {
       const go = (o, a, sp) => { o.x += Math.sin(a) * sp * dt; o.z += Math.cos(a) * sp * dt; }, to = (a, b) => Math.atan2(b.x - a.x, b.z - a.z), far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z); let L, gap;
       L = [man(1, 'human', 0, 3), man(2, 'nian', 0, 0)]; out['繞圈（推右）'] = play(5, L, (t, c) => go(L[0], c - Math.PI / 2, HUMAN.speed)); gap = far(L[0], L[1]); out.gap = +gap.toFixed(2);
       L = [man(1, 'human', 6, 5), man(2, 'nian', 6, -6)]; out['推上靠近'] = play(4, L, (t, c) => { if (far(L[0], L[1]) > 1.2) go(L[0], c, HUMAN.speed); }); out.reach = +far(L[0], L[1]).toFixed(2);
-      L = [man(1, 'human', 0, 4), man(2, 'nian', 0, -2)]; out['背對跑、被追'] = play(4, L, (t, c) => { go(L[0], c + Math.PI + Math.sin(t * 3), HUMAN.speed); if (far(L[0], L[1]) > 1.2) go(L[1], to(L[1], L[0]), NIAN.speed); });
+      L = [man(1, 'human', 0, 4), man(2, 'nian', 0, -2)]; out['背對跑、被追'] = play(4, L, (t, c) => { go(L[0], c + Math.PI + Math.sin(t * 3), HUMAN.speed); if (far(L[0], L[1]) > 1.2) go(L[1], to(L[1], L[0]), HUMAN.speed * 4); });
       L = [man(1, 'human', 0, 4), man(2, 'nian', .4, -2)]; out['衝撞穿過去'] = play(2, L, t => { if (t > .3 && t < .8) go(L[1], 0, 18); });
       L = [man(1, 'human', 3, 0), man(2, 'nian', 3, -3)]; out['被撞飛'] = play(3, L, t => { const m = L[0]; if (t > .3 && m.act === 'idle') { m.act = 'fly'; m.actT = 0; } if (m.act === 'fly') { go(m, .35, 20 / 1.3); m.y = Math.max(0, 11.7 * m.actT - 9 * m.actT ** 2); if (m.actT > 1.3) { m.act = 'down'; m.y = 0; } } if (t > .3 && t < .8) go(L[1], 0, 18); });
       L = [man(1, 'human', 0, 0), man(2, 'nian', .3, .2)]; out['重疊抖動'] = play(3, L, t => { L[1].x = Math.sin(t * 9) * .5; L[1].z = Math.cos(t * 13) * .5; });

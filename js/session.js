@@ -6,7 +6,7 @@
 // - 快照就是完整狀態，每個人手上都有；人選照房主廣播的效能分數排，所以大家算出來一樣。
 // - 房號只是別名，新房主在背景接手；權杖由房間密碼 sid 算出，同房的人才能接手。
 import { VERSION, ARENA, GAME, NIAN, NET, BOT, AUTO, MATCH, suggestNian } from './config.js';
-import { Sim, DT, pack, unpack, packInput, unpackInput, pose, advance, warnsOf, seenBy, cdMax, speedOf, walk, isFree, rateOf, slide, wrap } from './sim.js';
+import { Sim, DT, pack, unpack, packInput, unpackInput, pose, advance, warnsOf, seenBy, cdMax, speedOf, walk, isFree, rateOf, slide, rush, coast, wrap } from './sim.js';
 import { botThink } from './bot.js';
 import { NetError, WHY, Bucket, Timeline, peerTransport, offlineTransport, wait, hex, newCode, okCode, okAddr, parse, b64, unb64, hash } from './net.js';
 import { Matching, tidy } from './match.js';
@@ -45,7 +45,7 @@ export class Session {
     Object.assign(this, { name: match ? null : cleanName(name), mt: !!match, skin: okSkin(skin) ? skin : null, secret: secret || hex(16), slotPrefix, skip: new Map(), since: 0, offline: !!offline, tr: offline ? offlineTransport() : transport || null, bots0: bots, store: store === undefined ? local('sessionStorage') : store, ver: String(version), ev: {}, asleep: false, perf: { ms: 16.7, n: 0 } });
     this.reset();
   }
-  reset() { Object.assign(this, { st: 'idle', me: null, R: null, V: null, node: null, sid: null, epoch: 0, seats: new Map(), waiters: new Set(), fresh: 0, sim: null, prev: null, acc: 0, tl: new Timeline(), snap: null, evq: [], wire: null, heard: 0, hold: null, M: null, ui: null, alias: null, seq: 0, in: { mx: 0, mz: 0, yaw: 0 }, pred: null, fore: null, leapt: 0, shove: null, shoveAt: undefined, hist: [], want: new Map(), mems: new Map(), last: Date.now(), t: {}, gen: (this.gen || 0) + 1, dirty: false, phase0: null, round0: 0, probes: [], goAt: 0, due: 0, tending: false, tendN: 0, deaf: false, far: false }); }
+  reset() { Object.assign(this, { st: 'idle', me: null, R: null, V: null, node: null, sid: null, epoch: 0, seats: new Map(), waiters: new Set(), fresh: 0, sim: null, prev: null, acc: 0, tl: new Timeline(), snap: null, evq: [], wire: null, heard: 0, hold: null, M: null, ui: null, alias: null, seq: 0, in: { mx: 0, mz: 0, yaw: 0 }, pred: null, fore: null, leapt: {}, shove: null, shoveAt: undefined, hist: [], want: new Map(), mems: new Map(), last: Date.now(), t: {}, gen: (this.gen || 0) + 1, dirty: false, phase0: null, round0: 0, probes: [], goAt: 0, due: 0, tending: false, tendN: 0, deaf: false, far: false }); }
 
   /* ---------- 對外 ---------- */
   on(t, f) { (this.ev[t] ||= []).push(f); return this; }
@@ -135,7 +135,7 @@ export class Session {
   skill(i, yaw, to = null) { const y = Number.isFinite(yaw) ? wrap(yaw) : this.in.yaw; // yaw 可省略；拖曳瞄準時傳入瞄準的方向。to＝{x,z} 是鞭炮的落點，不給就丟向年獸
     if (to && !okSpot(to.x, to.z)) return false;
     if (!(i === 0 || i === 1 || i === 2) || !this.R || this.R.phase !== 'play' || this.ui) return false;
-    if (this.isHost) return this.press(this.me, i, y, to); if (this.st !== 'guest') return false; if (i === 1) this.leap(y); this.put(this.wire, slim({ k: 's', i, y, ...(to ? { x: to.x, z: to.z } : {}) })); return true;
+    if (this.isHost) return this.press(this.me, i, y, to); if (this.st !== 'guest') return false; if (i < 2) this.leap(i, y); this.put(this.wire, slim({ k: 's', i, y, ...(to ? { x: to.x, z: to.z } : {}) })); return true;
   }
   reportPerf({ frameMs } = {}) { if (num(frameMs, .5, 5000)) { this.perf.ms += (frameMs - this.perf.ms) * (this.perf.n++ < 5 ? .5 : .08); } }
   /** 效能分數：每秒幀數為主，核心數和記憶體為輔；頁面在背景就是 0 */
@@ -364,12 +364,12 @@ export class Session {
     else if (m.k === 'bye') { if (m.why === 'kicked' || (m.why === 'idle' && this.mt)) return this.finish(m.why); this.migrate({ sure: true, why: m.why === 'left' ? 'left' : m.why === 'hidden' ? 'hidden' : 'moved', follow: okAddr(m.host) ? m.host : null }); }
   }
   /** 事件跟著畫面的時間播，爆炸才不會比鞭炮先到 */
-  flushEvents(all) { const c = clock(), T = this.tl.l.length ? this.tl.play : -1e15; while (this.evq.length) { const e = this.evq[0]; if (!all && e.at > T && c - e.got < 450) break; this.evq.shift(); delete e.got; if (e.t === 'butt' && e.id === this.me && c - (this.leapt || -1e9) < 900) continue; /* 自己先演過了 */ this.emit('event', e); } }
+  flushEvents(all) { const c = clock(), T = this.tl.l.length ? this.tl.play : -1e15; while (this.evq.length) { const e = this.evq[0]; if (!all && e.at > T && c - e.got < 450) break; this.evq.shift(); delete e.got; if (e.id === this.me && c - (this.leapt[e.t] ?? -1e9) < 900) continue; /* 自己先演過了 */ this.emit('event', e); } }
   pushInput(t) { if (this.ui || !PLAYING.includes(this.R.phase) || t - (this.t.input || 0) < NET.input) return; const a = this.snap && this.snap.actors.find(a => a.id === this.me); if (!a) return; this.t.input = t; this.seq = this.seq + 1 & 65535; if (this.pred) { const r = rest(this.shove); this.hist.push({ n: this.seq, x: this.pred.x + r.x, z: this.pred.z + r.z }); if (this.hist.length > 60) this.hist.shift(); } if (this.wire && this.wire.buffered() < 8192) this.raw(this.wire, packInput(this.seq, this.in.mx, this.in.mz, this.in.yaw), true); }
   /** 被炸到往後推：訪客自己也照推。比對時一律用「推完後的位置」，新的一次推移就把舊紀錄一起平移，才不會推兩次或抖回來 */
   shoved(s, a) { if (!(a.pushT > 0) || (this.shoveAt !== undefined && Math.abs(s.t - this.shoveAt) < 400)) return; this.shoveAt = s.t; this.shove = { pushT: NIAN.push.time, pushYaw: a.pushYaw }; const r = rest(this.shove); for (const q of this.hist) { q.x += r.x; q.z += r.z; } }
   /** 房主確認了第 ack 筆輸入時我在哪裡，和當時的預測比，差多少就慢慢修正 */
-  reckon(s) { const a = s.actors.find(a => a.id === this.me); if (!a || !this.pred) return; if (!isFree(a.act)) { this.hist = []; this.shove = null; return; } this.shoved(s, a); const i = this.hist.findIndex(h => h.n === a.ack); if (i < 0) return; const h = this.hist[i], to = rest(a), ex = a.x + to.x - h.x, ez = a.z + to.z - h.z, k = Math.hypot(ex, ez) > 1.5 ? .7 : .2; this.hist.splice(0, i); this.pred.x += ex * k; this.pred.z += ez * k; for (const q of this.hist) { q.x += ex * k; q.z += ez * k; } }
+  reckon(s) { const a = s.actors.find(a => a.id === this.me); if (!a || !this.pred) return; if (!isFree(a.act) || (this.fore?.act === 'charge' && clock() < this.fore.at + this.fore.ms)) { this.hist = []; this.shove = null; return; } this.shoved(s, a); const i = this.hist.findIndex(h => h.n === a.ack); if (i < 0) return; const h = this.hist[i], to = rest(a), ex = a.x + to.x - h.x, ez = a.z + to.z - h.z, k = Math.hypot(ex, ez) > 1.5 ? .7 : .2; this.hist.splice(0, i); this.pred.x += ex * k; this.pred.z += ez * k; for (const q of this.hist) { q.x += ex * k; q.z += ez * k; } }
 
   /* ---------- 換房主 ---------- */
   holdMs() { return this.idle_() ? MATCH.hold : NET.hold; }
@@ -427,7 +427,8 @@ export class Session {
     if (this.isHost) { if (!this.sim) return out; s = w = this.sim.s; const k = this.hold ? 1 : Math.min(1, this.acc / DT); late = this.hold ? 0 : this.acc - DT; if (this.prev) for (const a of s.actors) { const p = this.prev.get(a.id); if (p) pos.set(a.id, mixPos(p, a, k)); } }
     else {
       const T = this.tl.at(clock()); if (!T) return out; const { a, b, k } = T; s = b && k >= 1 ? b : a; w = this.snap || s; if (!this.ui) this.flushEvents();
-      if (b) for (const q of b.actors) { const p = a.actors.find(p => p.id === q.id); if (p) pos.set(q.id, Math.hypot(p.x - q.x, p.z - q.z) > 3.5 ? q : mixPos(p, q, k)); } late = this.ui ? 0 : Math.max(0, Math.min(.12, (T.t - s.t) / 1000));
+      const near = (p, q) => Math.hypot(p.x - q.x, p.z - q.z) < .5; if (b) for (const q of b.actors) { const p = a.actors.find(p => p.id === q.id); if (p) pos.set(q.id, Math.hypot(p.x - q.x, p.z - q.z) > (q.role === 'nian' ? 20 : 3.5) ? q : q.role === 'nian' && k > 1 ? { ...q, ...coast(q, Math.min(80, T.t - b.t) / 1000) } : q.role === 'nian' && p.act === 'charge' && near(coast(p, (b.t - a.t) / 1000), q) ? { ...mixPos(p, q, k), ...coast(p, (T.t - a.t) / 1000) } : mixPos(p, q, k)); }   // 年獸衝撞時兩份快照差 3 公尺以上，也要畫出中間；從前一份照衝撞的速度算，撞到東西停下的那一段才不會先衝到再被拉回來
+      late = this.ui ? 0 : Math.max(0, Math.min(.12, (T.t - s.t) / 1000));
     }
     out.pre = Math.max(0, s.pre - (s.phase === 'countdown' ? late : 0)); out.timeLeft = Math.max(0, Math.min(GAME.time, s.left - (s.phase === 'play' ? late : 0))); out.winner = s.winner; out.rage = s.phase === 'play' ? Math.max(0, (s.rage || 0) - late) : 0;
     const mine = this.p(this.me), me = w.actors.find(a => a.id === this.me);
@@ -437,28 +438,34 @@ export class Session {
     const ahead = this.isHost ? late : this.ui ? 0 : Math.max(0, Math.min(.2, (clock() - (this.snapAt || 0)) / 1000)), role = !mine || mine.role === 'spectator' || !me || me.act === 'dead' ? 'spectator' : mine.role;
     out.warns = w.phase === 'play' ? seenBy(warnsOf(w, ahead), role) : []; out.wools = s.wools.map(o => ({ ...o })); out.gifts = s.gifts.map(g => ({ ...g, t: Math.max(0, g.t + (s.phase === 'play' ? late : 0)) })); return out;
   }
-  /** 訪客按頂：房主的回覆要等一下才到，自己的畫面先做動作、先出聲。有沒有打到人還是等房主 */
-  leap(yaw) {
-    const a = this.snap?.actors.find(a => a.id === this.me), F = this.fore, t = clock(); if (!a || a.role !== 'nian' || !this.pred) return; if (F && t < F.at + F.ms) { if (F.at + F.ms - t <= 200) F.next = yaw; return; }
-    if (!(a.act === 'idle' || a.act === 'run' || (F && a.act === 'butt'))) return; this.fore = { at: t, ms: NIAN.butt.total * 1000 / rateOf({ act: 'butt', buff: a.buff }), yaw, seen: false }; this.leapt = t; this.emit('event', { t: 'butt', x: this.pred.x, y: 0, z: this.pred.z, id: a.id, by: a.id, yaw });
+  /** 訪客按頂、衝撞：房主的回覆要等一下才到，自己的畫面先做動作、先出聲、先衝出去。有沒有打到人還是等房主 */
+  leap(i, yaw) {
+    const a = this.snap?.actors.find(a => a.id === this.me), F = this.fore, t = clock(); if (!a || a.role !== 'nian' || !this.pred) return; if (F && t < F.at + F.ms) { if (F.at + F.ms - t <= 200) F.next = [i, yaw]; return; }
+    if (!(a.act === 'idle' || a.act === 'run' || (F && LEAP.includes(a.act))) || (a.cd[i] - (t - this.snapAt) / 1000 > .02 && !(this.snap.rage > 0))) return; const act = LEAP[i], C = NIAN.charge, q = rateOf({ act, buff: a.buff });
+    this.fore = { act, at: t, ms: (i ? NIAN.butt.total : C.time + C.back) * 1000 / q, run: i ? 0 : C.time * 1000 / q, q, buff: a.buff, gone: 0, yaw, seen: false }; this.leapt[act] = t; this.emit('event', { t: act, x: this.pred.x, y: 0, z: this.pred.z, id: a.id, by: a.id, yaw });
   }
-  /** 先做的頂現在怎樣：房主說我在做別的（暈眩、倒下、別的技能）就放棄；做完就先走，房主那邊也差不多同時做完 */
+  /** 先做的動作現在怎樣：房主說我在做別的（暈眩、倒下、別的技能）就放棄；做完就先走，房主那邊也差不多同時做完 */
   leaping(a) {
-    let F = this.fore; if (!F) return null; const t = clock(); if (!['idle', 'run', 'butt'].includes(a.act) || t > F.at + F.ms + 500) return this.fore = null; if (a.act === 'butt') F.seen = true; if (t < F.at + F.ms) return F;
-    if (F.next !== undefined) { const y = F.next; delete F.next; this.leap(y); return this.fore; } if (F.seen && a.act !== 'butt') return this.fore = null; return F;
+    let F = this.fore; if (!F) return null; const t = clock(); if (!['idle', 'run', ...LEAP].includes(a.act) || t > F.at + F.ms + 500) return this.fore = null; const mine = a.act === F.act || (F.act === 'charge' && a.act === 'charge_end'); if (mine) F.seen = true; if (t < F.at + F.ms) return F;
+    if (F.next !== undefined) { const y = F.next; delete F.next; this.leap(...y); return this.fore; } if (F.seen && !mine) return this.fore = null; return F;
   }
   /** 訪客的自己：可以走的時候先在本機走，被打或用技能時跟著房主最新的位置滑過去 */
   predict(o, a, dt) {
     const age = this.ui ? 0 : Math.min(.15, (clock() - this.snapAt) / 1000), P = this.pred ||= { x: a.x, y: a.y, z: a.z }, K = this.R.phase === 'play' && !this.ui, k = 1 - Math.exp(-dt * 18), F = K ? this.leaping(a) : this.fore = null, act = F ? 'run' : a.act, el = F ? clock() - F.at : 0;
-    if (F && el < F.ms) { P.y += (0 - P.y) * k; o.act = 'butt'; o.actT = el / F.ms * NIAN.butt.total; o.yaw = F.yaw; o.vx = o.vz = 0; }
-    else if (K && isFree(act)) { const S = this.shove; if (S && S.pushT > 0) { const o = rest(S); S.pushT = Math.max(0, S.pushT - dt); const l = rest(S); slide(P, o.x - l.x, o.z - l.z, .4); } walk(P, a.role, act, this.in.mx, this.in.mz, dt, a.buff); P.y += (0 - P.y) * k; const v = speedOf(a.role, act, a.buff); o.vx = this.in.mx * v; o.vz = this.in.mz * v; o.yaw = this.in.yaw; if (act === 'idle' || act === 'run') { const m = Math.hypot(this.in.mx, this.in.mz) > .02; if ((o.act === 'run') !== m || !isFree(o.act)) o.actT = 0; o.act = m ? 'run' : 'idle'; } else { o.act = a.act; o.actT = a.actT + age; } }
+    if (F && el < F.ms) { P.y += (0 - P.y) * k; o.yaw = F.yaw; o.vx = o.vz = 0; if (F.act === 'butt') { o.act = 'butt'; o.actT = el / F.ms * NIAN.butt.total; }
+      else {   // 衝撞：和房主用同一份 rush()，撞到東西就提早收招
+        const C = NIAN.charge, x = P.x, z = P.z; if (F.end === undefined) { const d = C.dist * Math.min(1, el / F.run) - F.gone; F.gone += d; if (rush(P, F.yaw, d, F.buff)) { F.end = el; F.ms = Math.min(F.ms, el + C.back * 1000 / F.q); } else if (el >= F.run) F.end = F.run; }
+        const on = F.end === undefined; o.act = on ? 'charge' : 'charge_end'; o.actT = (on ? el : el - F.end) / 1000 * F.q; if (on && dt > 0) { o.vx = (P.x - x) / dt; o.vz = (P.z - z) / dt; } } }
+    else if (K && isFree(act)) { const S = this.shove; if (S && S.pushT > 0) { const o = rest(S); S.pushT = Math.max(0, S.pushT - dt); const l = rest(S); slide(P, o.x - l.x, o.z - l.z, .4); } walk(P, a.role, act, this.in.mx, this.in.mz, dt, a.buff, this.snap.humans); P.y += (0 - P.y) * k; const v = speedOf(a.role, act, a.buff, this.snap.humans); o.vx = this.in.mx * v; o.vz = this.in.mz * v; o.yaw = this.in.yaw; if (act === 'idle' || act === 'run') { const m = Math.hypot(this.in.mx, this.in.mz) > .02; if ((o.act === 'run') !== m || !isFree(o.act)) o.actT = 0; o.act = m ? 'run' : 'idle'; } else { o.act = a.act; o.actT = a.actT + age; } }
     else {
-      let mx = a.vx * age, mz = a.vz * age; if (a.act === 'stun') { const o = rest(a), l = rest({ pushT: a.pushT - age, pushYaw: a.pushYaw }); mx = o.x - l.x; mz = o.z - l.z; }   // 後退只推算剩下的距離，才不會衝過頭再退回來
+      let mx = a.vx * age, mz = a.vz * age; if (a.role === 'nian') { const c = coast(a, age); mx = c.x - a.x; mz = c.z - a.z; } if (a.act === 'stun') { const o = rest(a), l = rest({ pushT: a.pushT - age, pushYaw: a.pushYaw }); mx = o.x - l.x; mz = o.z - l.z; }   // 後退只推算剩下的距離，才不會衝過頭再退回來
       P.x += (a.x + mx - P.x) * k; P.z += (a.z + mz - P.z) * k; P.y += (Math.max(0, a.y + a.vy * age) - P.y) * k; o.act = a.act; o.actT = a.actT + age * rateOf(a); o.yaw = a.yaw; o.vx = a.vx; o.vz = a.vz; }
     o.x = P.x; o.y = Math.max(0, P.y); o.z = P.z; o.hp = a.hp; o.inv = a.inv; o.buff = a.buff; o.buffT = Math.max(0, a.buffT - age); o.cdMax = cdMax(a.role, this.snap.humans, a.buff); o.cd = a.cd.map(c => Math.max(0, c - age));
   }
 }
 Object.assign(Session.prototype, Matching);
+/** 訪客可以先在自己畫面上做的年獸招式，順序和技能編號一樣；最後一個是衝撞的收招 */
+const LEAP = ['charge', 'butt', 'charge_end'];
 /** 還沒推完的位移 */
 const rest = a => { const k = a && a.pushT > 0 ? a.pushT / NIAN.push.time * NIAN.push.dist : 0; return { x: k ? Math.sin(a.pushYaw) * k : 0, z: k ? Math.cos(a.pushYaw) * k : 0 }; };
 const mixPos = (p, q, k) => ({ x: p.x + (q.x - p.x) * k, y: Math.max(0, p.y + (q.y - p.y) * k), z: p.z + (q.z - p.z) * k, yaw: wrap(p.yaw + wrap(q.yaw - p.yaw) * Math.min(1, k)) });

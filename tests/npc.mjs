@@ -1,7 +1,7 @@
 // NPC 測試：加減與上限、讓位、當年獸、混合房間、換房主、只剩一位真人、重新開始、電腦模式、不卡牆、不偷看。假網路，約 30 秒。node tests/npc.mjs [情境名稱的一部分]
 // 勝負平衡另外看 tests/npc_balance.mjs
 import assert from 'node:assert/strict';
-import { createSession } from '../js/session.js'; import { botThink } from '../js/bot.js'; import { Sim, DT } from '../js/sim.js'; import { FakeNet, wait } from '../js/net.js'; import { ARENA, HUMAN, suggestNian } from '../js/config.js'; 
+import { createSession } from '../js/session.js'; import { botThink } from '../js/bot.js'; import { Sim, DT } from '../js/sim.js'; import { FakeNet, wait } from '../js/net.js'; import { ARENA, HUMAN, NIAN, suggestNian } from '../js/config.js'; 
 const cases = [], test = (t, f) => cases.push([t, f]), until = async (f, ms, what) => { const e = Date.now() + ms; while (Date.now() < e) { if (f()) return; await wait(20); } throw new Error('等不到：' + what); };
 async function room(n) {
   const net = new FakeNet({ delay: 40, jitter: 30, loss: .03, seed: 3 }), P = [], add = async name => { const tr = net.transport(), s = createSession({ name, transport: tr, store: null }); s.fixedScore = 100 - P.length * 5; s.tr0 = tr; s.log = []; for (const t of ['error', 'end', 'migrate']) s.on(t, e => s.log.push({ t, e })); if (P.length) await s.join(P.find(p => p.isHost).code); else await s.host(); P.push(s); return s; };
@@ -65,9 +65,10 @@ test('不偷看：不讀對手的冷卻、搖桿、狀態秒數，也不讀飛�
   const stackOk = () => /warnsOf/.test(new Error().stack); const add = bad.add.bind(bad); bad.add = k => stackOk() ? bad : add(k);
   while (real.phase !== 'end') { for (const a of [...real.actors]) { who = a; botThink(view, a.id, m[a.id] ||= {}); who = null; } s.step(); } assert.deepEqual([...bad], []);
 }));
-test('看得到的攻擊才躲：一般人會躲開衝撞線，而且有反應時間', seeded(() => {
-  let hit = 0; for (let i = 0; i < 200; i++) { const s = Sim.create([{ id: 1, role: 'nian' }, { id: 2, role: 'human' }], i), n = s.actor(1), h = s.actor(2), m = {}; s.s.phase = 'play'; Object.assign(n, { x: 3, z: -8, yaw: 0 }); Object.assign(h, { x: 3, z: -3, yaw: Math.PI }); for (let k = 0; k < 20; k++) { botThink(s, 2, m); h.mx = h.mz = 0; } s.skill(1, 0, 0); for (let k = 0; k < 45; k++) { botThink(s, 2, m); h.cd = [9, 9, 9]; s.step(); } if (s.take().some(e => e.t === 'knock')) hit++; }
-  assert.ok(hit > 2 && hit < 60, `200 次被撞到 ${hit} 次`); console.log(`    站在衝撞線上、不能衝刺：200 次被撞到 ${hit} 次`);
+test('看得到的攻擊才躲：一般人會躲開彈回來的鞭炮，有反應時間、也會漏看；衝撞沒有預警，不會未卜先知', seeded(() => {
+  const go = f => { let hit = 0; for (let i = 0; i < 200; i++) { const s = Sim.create([{ id: 1, role: 'nian' }, { id: 2, role: 'human' }], i), n = s.actor(1), h = s.actor(2), m = {}; s.s.phase = 'play'; s.dropGift = () => { }; Object.assign(n, { x: 3, z: -9, yaw: 0 }); Object.assign(h, { x: 3, z: 0, yaw: Math.PI, cd: [9, 9, 9] }); for (let k = 0; k < 20; k++) { botThink(s, 2, m); h.mx = h.mz = 0; } f(s); for (let k = 0; k < 45; k++) { botThink(s, 2, m); h.cd = [9, 9, 9]; s.step(); } if (s.take().some(e => e.t === 'knock')) hit++; } return hit; };
+  const back = go(s => s.s.shots.push({ id: 900, kind: 'cracker', owner: 2, reflected: true, big: false, by: 1, x: 3, z: -8, y0: 1, tx: 3, tz: 0, high: NIAN.puff.back.high, t: 0, dur: NIAN.puff.back.fly, yaw: 0, gone: 0, range: 0 })), run = go(s => s.skill(1, 0, 0)); console.log(`    不能衝刺時，200 次被彈回來的鞭炮炸到 ${back} 次、被 9 公尺外的衝撞撞到 ${run} 次`);
+  assert.ok(back > 2 && back < 190, `鞭炮 ${back}`); assert.ok(run > 180, `衝撞 ${run}：0.35 秒就到，躲得掉表示偷看`);
 }));
 
 const pick = process.argv[2], todo = cases.filter(c => !pick || c[0].includes(pick)); let bad = 0; process.on('unhandledRejection', e => { bad++; console.log('✗ 未處理的錯誤', e); }); const t0 = Date.now(), go = async ([t, f]) => { try { await f(); console.log('  通過', t); } catch (e) { bad++; console.log('✗ 失敗', t, '\n   ', String(e.message).slice(0, 300), (e.stack || '').split('\n').find(l => l.includes('npc.mjs'))?.trim()); } };

@@ -1,6 +1,6 @@
 // NPC 玩家的腦袋：純邏輯，只在房主執行，每個模擬步呼叫一次 botThink()。難度只有一種（普通），數值在 config.js 的 BOT。
 // 公平原則：NPC 只用真人看得到的東西——對手的位置與動作（晚一點點才看到）、seenBy() 過濾後的對方預警、地上的羊毛和紅包、對手看得出來的體型、自己的冷卻。
-// 不讀對手的冷卻、搖桿輸入，也不讀飛行物的落點（那要從預警看）。操作也和真人一樣只有 sim.input() 和 sim.skill()。
+// 不讀對手的冷卻、搖桿輸入，也不讀飛行物的落點（那要從預警看）。年獸的衝撞和頂沒有預警，只能看牠的動作和距離。操作也和真人一樣只有 sim.input() 和 sim.skill()。
 // 記憶 mem 不進快照：換房主後新房主用空的記憶接著想，角色狀態本來就在快照裡。
 import { ARENA, HUMAN, NIAN, BOT, GIFT } from './config.js';
 import { DT, radius, scaleOf, warnsOf, seenBy, wrap } from './sim.js';
@@ -92,9 +92,11 @@ function human(sim, s, a, m, v, busy) {
   if (busy) return;
   // 技能：逃命衝刺 → 沖天炮 → 鞭炮
   const near = Math.max(0, ((a.x - t.x) * t.vx + (a.z - t.z) * t.vz) / (d + .01));   // 牠往我這邊靠近的速度
+  const run = v.foes.find(f => f.act === 'charge' && inWarn({ shape: 'line', x: f.x, z: f.z, yaw: Math.atan2(f.vx, f.vz), len: NIAN.charge.dist, width: NIAN.charge.width }, a.x, a.z, .4));   // 看到牠正朝我衝過來（看到時已經晚了 lag 秒，多半來不及）：往旁邊閃
+  if (run && a.cd[0] <= 0) { const y = Math.atan2(run.vx, run.vz), k = (a.x - run.x) * Math.cos(y) - (a.z - run.z) * Math.sin(y) < 0 ? -1 : 1; if (sim.skill(a.id, 0, y + k * Math.PI / 2)) { m.dir = m.go = wrap(y + k * Math.PI / 2); return; } }
   if (a.cd[0] <= 0 && (hot.some(q => q.dash) || (d - near * H.brace < H.panic && t.act !== 'stun' && can(0) && chance(.35)))) { if (sim.skill(a.id, 0, m.go)) { m.dir = m.go; return; } }
   if (hot.length || t.act === 'puff') return; const slip = () => chance(H.slip) ? H.slipBy : 1;
-  const slow = hyp(t.vx, t.vz) < 1.5 || t.act === 'charge_warn' || t.act === 'butt' || t.act === 'stun';
+  const slow = hyp(t.vx, t.vz) < 1.5 || t.act === 'charge_end' || t.act === 'butt' || t.act === 'stun';
   if (can(2) && d > H.rocket[0] && d < H.rocket[1] && chance(s.rage > 0 ? BOT.rage.rocket : slow ? .5 : .16) && clear(a, t, .3)) {
     const T = HUMAN.rocket.warn + d / HUMAN.rocket.speed, k = t.act === 'charge' || t.act === 'stun' ? 0 : rnd(...H.lead), px = t.x + t.vx * T * k, pz = t.z + t.vz * T * k; if (sim.skill(a.id, 2, Math.atan2(px - a.x, pz - a.z) + bell(H.miss * slip()))) return;
   }
@@ -121,6 +123,6 @@ function nian(sim, s, a, m, v, busy) {
   if (!up || m.t < m.rest) return; const late = m.t >= m.ready[1];
   if (d < N.buttFar + (size - 1) * NIAN.butt.r * .7 && late && chance(N.butt)) { m.ready[1] = m.t + NIAN.butt.total + rnd(...N.wait[1]); if (sim.skill(a.id, 1, aim + bell(.5))) return; }
   if (can(0) && d > N.charge[0] && d < N.charge[1] && chance(s.rage > 0 ? BOT.rage.charge : .3) && clear(a, t, NIAN.r)) {
-    const T = NIAN.charge.warn + d / (NIAN.charge.dist / NIAN.charge.time), q = rnd(...N.lead); sim.skill(a.id, 0, Math.atan2(t.x + t.vx * T * q - a.x, t.z + t.vz * T * q - a.z) + bell(N.miss));
+    const T = d / (NIAN.charge.dist / NIAN.charge.time), q = rnd(...N.lead); sim.skill(a.id, 0, Math.atan2(t.x + t.vx * T * q - a.x, t.z + t.vz * T * q - a.z) + bell(N.miss));
   }
 }

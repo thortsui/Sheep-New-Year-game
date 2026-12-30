@@ -5,7 +5,8 @@ import * as SK from 'three/addons/utils/SkeletonUtils.js';
 import { get, MAT, SKINS } from './view_assets.js';
 import { prop, PUFF } from './fx.js';
 import { Couplets } from './couplet.js';
-import { KNOCK, NIAN, HUMAN } from './config.js';
+import { KNOCK, NIAN, HUMAN, GIFT } from './config.js';
+import { twins } from './sim.js';
 
 const { sin, cos, PI, min, max, abs } = Math, clamp = (v, a = 0, b = 1) => min(b, max(a, v)), ease = t => t * t * (3 - 2 * t);
 const qa = new T.Quaternion(), qb = new T.Quaternion(), eu = new T.Euler();
@@ -84,14 +85,15 @@ function ballWeight(geo, bones) {
   for (let i = 0; i < I.count; i++) { let k = 1; for (let j = 0; j < 4; j++) k -= W.getComponent(i, j) * out[I.getComponent(i, j)]; a[i] = max(0, k); } geo.setAttribute('ball', new T.BufferAttribute(a, 1));
 }
 /** 讓毛的頂點往一顆大球推：u 是 0～1.4 的膨脹程度，c 是球心高度，shake 是表面抖動 */
-function balloon(mat, U) {
+function balloon(mat, U, plain = false) {
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, U); s.vertexShader = 'attribute float ball;uniform float uPuff,uTime;uniform vec3 uBall;\n' + s.vertexShader.replace('#include <project_vertex>', `if(uPuff>.001){vec3 q=(position-vec3(0.,.77,0.))/vec3(.44,.5,.6);float l=clamp(length(q),.72,1.2);vec3 n=normalize(q);
 float b=1.+(l-1.)*.42+.05*sin(n.x*7.+1.)*sin(n.y*8.)*sin(n.z*7.+2.)+.025*sin(n.y*9.+n.x*6.+uTime*34.);vec3 g=uBall+n*${BALL.r.toFixed(2)}*b*max(1.,uPuff);transformed=mix(transformed,g,min(1.,uPuff)*ball);${mat.isMeshDepthMaterial ? '' : 'vNormal=normalize(mix(vNormal,normalMatrix*n,.55*min(1.,uPuff)*ball));'}}
 #include <project_vertex>`);
+    if (plain) return;
     // 輪廓的暖金色邊光：大紅羊毛才不會和紅柱子、紅燈籠糊在一起（陰影用的材質沒有這一段，不受影響）
     s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight+=vec3(1.,.5,.2)*pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),3.)*.4;\n#include <opaque_fragment>');
-  }; mat.customProgramCacheKey = () => 'balloon'; return mat;
+  }; mat.customProgramCacheKey = () => plain ? 'balloon2' : 'balloon'; return mat;
 }
 const D2R = PI / 180, NB = ['spine', 'chest', 'neck', 'head', 'jaw', 'frontUpperL', 'frontLowerL', 'frontUpperR', 'frontLowerR', 'backUpperL', 'backLowerL', 'backFootL', 'backUpperR', 'backLowerR', 'backFootR', 'tail_0', 'tail_1', 'tail_2', 'earL_0', 'earR_0'];
 /** 變澎時要一起搬到球面上的骨頭 */
@@ -101,23 +103,38 @@ function puffAt(t) {
   if (t < PUFF.pop) return 0; const x = t - PUFF.pop; if (t < PUFF.leak) return 1 - Math.exp(-6 * x) * cos(x * 23) + sin(t * 33) * .012;
   const u = clamp((t - PUFF.leak) / (NIAN.puff.time - PUFF.leak)); return max(0, (1 - u ** 1.4) * (1 + .13 * sin(u * 34)));
 }
+/** 「叫人」的分身：沿用本體的幾何、骨架和動作，只換成純白材質、換位置，所以不用再算一次姿勢。沒有名字、血量和春聯 */
+const white = () => new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0, emissive: '#dfe6ff', emissiveIntensity: .3 }), WHITE = white(), TM = new T.Matrix4(), T2 = new T.Matrix4();
+class Twins {
+  constructor(o) {
+    this.o = o; this.mat = balloon(white(), o.U, true); this.group = new T.Group(); this.group.name = 'twins'; this.group.visible = false; this.k = 0; this.list = [0, 1].map(() => ({ gap: 0, s: 0, m: new T.Matrix4() }));
+    for (const e of this.list) for (const src of o.meshes) { const m = new T.SkinnedMesh(src.geometry, src.material === o.wool ? this.mat : WHITE); m.bind(src.skeleton, src.bindMatrix); m.frustumCulled = false; m.updateMatrixWorld = () => { m.matrixWorld.multiplyMatrices(e.m, src.matrixWorld); m.bindMatrixInverse.copy(src.bindMatrixInverse); }; m.visible = false; e.list = (e.list || []).concat(m); this.group.add(m); }
+  }
+  /** 依本體現在的位置排好；出現和消失各縮放約 0.2 秒，擠在牆邊時縮小收進本體 */
+  update(dt, a) {
+    const on = a.buff === 'twin' && a.act !== 'dead'; this.k = clamp(this.k + (on ? dt : -dt) / .2); this.group.visible = this.k > 0; if (!this.k) { this.fresh = true; return; }
+    const g = this.o.group.position, yaw = this.o.group.rotation.y, L = twins({ x: g.x, z: g.z, yaw }), f = this.fresh ? 1 : 1 - Math.exp(-22 * dt); this.fresh = false;
+    this.list.forEach((e, i) => { e.gap += (L[i].gap - e.gap) * f; e.s = ease(this.k) * ease(clamp((e.gap - .8) / .6)); const v = e.s > .01; for (const m of e.list) m.visible = v; e.x = g.x + cos(yaw) * L[i].side * e.gap; e.z = g.z - sin(yaw) * L[i].side * e.gap; e.m.makeTranslation(e.x, 0, e.z).multiply(TM.makeScale(e.s, e.s, e.s)).multiply(T2.makeTranslation(-g.x, 0, -g.z)); });
+  }
+  dispose() { this.mat.dispose(); }
+}
 export class Nian {
   constructor() {
     this.kind = 'nian'; this.wool = MAT.wool.clone(); this.wool.nmap = MAT.wool.nmap; this.wool.emissive = new T.Color('#ff5a34'); this.wool.emissiveIntensity = .1; this.U = { uPuff: { value: 0 }, uTime: { value: 0 }, uBall: { value: new T.Vector3(0, BALL.y, BALL.z) } }; balloon(this.wool, this.U);
     Object.assign(this, body('nian_sheep', k => k === 'wool' ? this.wool : MAT.horn)); this.group = new T.Group(); this.pivot = new T.Group(); this.group.add(this.pivot); this.pivot.add(this.root); this.pivot.scale.setScalar(NIAN_SCALE);
     this.t = Math.random() * 9; this.ph = 0; this.sp = 0; this.cur = {}; for (const n of NB) this.cur[n] = [0, 0, 0]; this.pit = 0; this.lift = 0; this.puff = 0; this.roll = 0; this.height = 2.35; this.hitT = 0; this.back = 0; this.sq = 0; this.sv = 0; this.was = '';
     this.p0 = {}; for (const n of PUFFED) this.p0[n] = this.bones[n].position.clone(); this.cz = this.p0.hips.z + this.bones.spine.position.z + this.bones.chest.position.z; for (const m of this.meshes) if (m.material === this.wool) { ballWeight(m.geometry, this.skeleton.bones); m.customDepthMaterial = balloon(new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }), this.U); }
-    this.couplets = new Couplets(this.bones.hips, this.U);
+    this.couplets = new Couplets(this.bones.hips, this.U); this.twins = new Twins(this); this.group.add(this.twins.group);
   }
   /** 被炸到：身體往後仰一下。只疊在原本的動作上，不會蓋掉正在用的技能；(x,z)＝被推去的方向 */
   hit(x = 0, z = 0) { this.hitT = .32; const l = Math.hypot(x, z); this.hv = l > .01 ? [x / l, z / l] : [-sin(this.group.rotation.y), -cos(this.group.rotation.y)]; }
   update(dt, a, mood) {
-    this.t += dt; const t = this.t, act = mood || a.act || 'idle', T0 = a.actT || 0, W = {}, S = (n, x, y = 0, z = 0) => W[n] = [x, y, z]; let sp = Math.hypot(a.vx || 0, a.vz || 0); if (mood) sp = 0; this.sp += (min(sp / (this.k || 1), 12) - this.sp) * min(1, dt * 12);   // 體型越大步伐越慢，縮小時小碎步
+    this.t += dt; const t = this.t, act = mood || a.act || 'idle', T0 = a.actT || 0, W = {}, S = (n, x, y = 0, z = 0) => W[n] = [x, y, z]; let sp = Math.hypot(a.vx || 0, a.vz || 0); if (mood) sp = 0; this.sp += (min(sp / (this.k || 1), 15) - this.sp) * min(1, dt * 12);   // 體型越大步伐越慢，縮小時小碎步
     const run = clamp(this.sp / 2.5), p = (this.ph += dt * (this.sp * 1.75 + run * 3)), s = sin(p), s2 = sin(p + .55), c = cos(p), br = sin(t * 2) * 2; let pit = 0, lift = 0, puff = 0, roll = 0, rate = 18, push = 0, wag = 0, sway = 0; if (this.was !== act) { if (this.was === 'puff') this.sv = -7; this.was = act; }
     S('spine', br * .4 + run * 4 * c); S('chest', run * -4 * c); S('neck', br + run * (6 + 7 * s)); S('head', -br - run * (5 + 6 * s), (1 - run) * sin(t * .8) * 14); S('jaw', 4 + run * 7 + br); S('tail_0', run * 18 + sin(t * 3) * 6, 0, sin(t * 4) * 10); S('tail_1', 0, 0, sin(t * 4 - .6) * 10); S('tail_2', 0, 0, sin(t * 4 - 1.2) * 12); S('earL_0', 0, 8 + 8 * sin(t * 2.3), 0); S('earR_0', 0, -8 - 8 * sin(t * 2.3), 0);
     S('frontUpperL', run * (-6 - 46 * s)); S('frontLowerL', run * (12 + 34 * max(0, c))); S('frontUpperR', run * (-6 - 46 * s2)); S('frontLowerR', run * (12 + 34 * max(0, cos(p + .55)))); S('backUpperL', run * (6 + 40 * s)); S('backLowerL', run * (8 - 26 * max(0, c))); S('backFootL', run * (8 + 14 * max(0, c))); S('backUpperR', run * (6 + 40 * s2)); S('backLowerR', run * (8 - 26 * max(0, c))); S('backFootR', run * (8 + 14 * max(0, c))); lift = run * (.05 + .1 * max(0, -c)); pit = run * .1 * s;
-    if (act === 'charge_warn') { const k = clamp(T0 / .2), sh = sin(t * 46) * .8, paw = max(0, sin(t * 19)); S('neck', 20 * k + sh); S('head', 2); S('jaw', 10); S('chest', 4); S('frontUpperL', -13 - 12 * paw); S('frontLowerL', 7 + 20 * paw); S('frontUpperR', 5); S('backUpperL', 12); S('backLowerL', -6); S('backUpperR', 9); S('backLowerR', -4); pit = -.025; lift = .0; S('tail_0', -12); }
-    else if (act === 'charge') { S('neck', 38 + 5 * s); S('head', 4); S('jaw', 10); rate = 30; pit = .06; lift += .04; }
+    if (act === 'charge') { S('neck', 38 + 5 * s); S('head', 4); S('jaw', 10); rate = 60; pit = .06; lift += .04; }
+    else if (act === 'charge_end') { const k = 1 - ease(clamp(T0 / NIAN.charge.back)); S('neck', 10 * k); S('head', -12 * k); S('jaw', 12); S('chest', -5 * k); S('frontUpperL', -30 * k); S('frontUpperR', -26 * k); S('frontLowerL', 6 * k); S('frontLowerR', 6 * k); S('backUpperL', -22 * k); S('backUpperR', -18 * k); pit = -.08 * k; lift = 0; S('tail_0', 14 * k); rate = 45; }   // 收招：四腳撐住煞車
     else if (act === 'butt') { // 沒有前搖：一按就撞出去，頭從左甩到右（正面 180 度），剩下的時間慢慢收回來
       const k = clamp(T0 / NIAN.butt.total), w = k < .35 ? 1 - 2 * ease(k / .35) : -1 + ease((k - .35) / .65), out = k < .15 ? .65 + .35 * k / .15 : 1 - ease((k - .15) / .85); push = .75 * out; wag = .8 * w; S('neck', 18 * out - 4, 48 * w); S('head', -14 * out, 26 * w, -16 * w);
       S('jaw', 26 * out + 4); S('chest', -10 * out); S('frontUpperL', -34 * out); S('frontUpperR', -30 * out); S('backUpperL', 16 * out); S('backUpperR', 16 * out); pit = -.2 * out; lift = .1 * out; rate = 75; }
@@ -141,8 +158,8 @@ export class Nian {
     on('neck', 0, r * .3, r * .72 - cz, 1.15); on('head', 0, r * .08, r * .2, 1.42); for (const [s, k] of [['L', 1], ['R', -1]]) { on('frontUpper' + s, k * r * .55, -r * .66, r * .42 - cz, 1.25); on('backUpper' + s, k * r * .55, -r * .66, -r * .42 - hz, 1.25); } on('tail_0', 0, r * .25, -r * .9 - hz, 1.8);
     this.wool.emissiveIntensity = .1 + o * .1 + max(0, this.hitT) * 1.6;
     // 春聯：走路輕輕往後擺，衝撞時整條往後飄，停下慢慢垂回來
-    this.couplets.update(dt, { wind: act === 'charge' ? 1 : act === 'dead' ? 0 : min(.34, this.sp * .034), amp: act === 'dead' ? 0 : act === 'stun' ? .3 : act === 'charge_warn' ? .16 : .04 + run * .12, roll: clamp(this.roll / (PI / 2)), lift: this.lift, pit: this.pit, puff: o });
+    this.couplets.update(dt, { wind: act === 'charge' ? 1 : act === 'dead' ? 0 : min(.34, this.sp * .034), amp: act === 'dead' ? 0 : act === 'stun' ? .3 : act === 'charge_end' ? .16 : .04 + run * .12, roll: clamp(this.roll / (PI / 2)), lift: this.lift, pit: this.pit, puff: o });
     this.back += (push - this.back) * k; const w = 1 - this.sq * .5, g = NIAN_SCALE; this.pivot.scale.set(g * w, g * (1 + this.sq), g * w); this.pivot.rotation.set(tipX, wag, this.roll + wag * (act === 'puff' ? .8 : .15) + tipZ + sway); this.pivot.position.set(this.roll * .55, this.roll / (PI / 2) * .5, this.back);
   }
-  dispose() { this.couplets.dispose(); this.skeleton.dispose(); this.wool.dispose(); for (const m of this.meshes) m.customDepthMaterial?.dispose(); }
+  dispose() { this.twins.dispose(); this.couplets.dispose(); this.skeleton.dispose(); this.wool.dispose(); for (const m of this.meshes) m.customDepthMaterial?.dispose(); }
 }

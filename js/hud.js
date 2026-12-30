@@ -4,7 +4,7 @@ import { GIFT, HUMAN } from './config.js';
 import { rage } from './gift.js';
 import { stunK } from './view_actors.js';
 /** 紅包效果：短名（持續顯示）、拿到時的提示。reset、refresh 立刻生效，只提示一下 */
-export const BUFF = { cool: ['冷卻減半', '冷卻減半！技能更快好'], reset: ['冷卻歸零', '技能全部好了！'], big: ['變大', '變大了！碰到人就彈開'], small: ['縮小', '縮小了！跑得超快'], refresh: ['冷卻刷新', '技能全部好了！'], triple: ['炮變三倍', '炮變三倍！'], huge: ['大顆炮', '炮變超大顆！'], rage: ['狂暴模式', '狂暴模式！'] };
+export const BUFF = { cool: ['冷卻減半', '冷卻減半！變澎除外'], reset: ['冷卻歸零', '技能好了！變澎除外'], big: ['變大', '變大了！碰到人就彈開'], small: ['縮小', '縮小了！跑得超快'], twin: ['叫人', '兩個分身來幫忙！'], refresh: ['冷卻刷新', '技能全部好了！'], triple: ['炮變三倍', '炮變三倍！'], huge: ['大顆炮', '炮變超大顆！'], rage: ['狂暴模式', '狂暴模式！'] };
 const $ = i => document.getElementById(i); export const svg = d => `<svg viewBox="0 0 48 48" fill="none" stroke="#fff3d6" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 export const ICON = {
   charge: '<path d="M4 16h10M2 24h9M4 32h10"/><path d="M20 12c9-5 21 1 21 12s-12 17-21 12"/><path d="M27 19c5-1 8 2 7 6s-6 5-8 2"/>', butt: '<path d="M24 42V20M15 28l9-9 9 9"/><path d="M8 20C6 10 13 5 19 8M40 20c2-10-5-15-11-12"/>', puff: '<path d="M14 35a8 8 0 0 1-3-15 9 9 0 0 1 14-9 9 9 0 0 1 13 9 8 8 0 0 1-3 15 9 9 0 0 1-11 3 9 9 0 0 1-10-3z"/><path d="M20 24c2-4 9-3 8 1s-6 3-5 0"/>',
@@ -24,9 +24,9 @@ export class Hud {
   }
   setRole(k) {
     if (this.kind === k) return; this.kind = k; this.box.hidden = !SKILL[k]; $('zone').hidden = !SKILL[k]; $('look').hidden = k !== 'nian'; this.box.dataset.role = k;
-    if (SKILL[k]) SKILL[k].forEach(([i, n], j) => { const b = this.btn[j]; b.firstChild.innerHTML = svg(ICON[i]); b.children[2].textContent = n; b.setAttribute('aria-label', n); b.classList.remove('cool'); this.cdT[j] = ''; });
+    if (SKILL[k]) SKILL[k].forEach(([i, n], j) => { const b = this.btn[j]; b.firstChild.innerHTML = svg(ICON[i]); b.children[2].textContent = n; b.setAttribute('aria-label', n); b.classList.remove('cool'); this.cdT[j] = b.lastChild.textContent = ''; /* 上一局留下的秒數要清掉，不然會疊在圖案上 */ });
   }
-  show(v) { this.root.hidden = !v; if (!v) { this.kind = null; $('role').textContent = ''; $('count').textContent = ''; this.cn = null; this.buff(null); this.dizzy(null); this.fallen(null); this.raging(0); this.tags.clear(); $('say').classList.remove('on'); rage.stop(); } this.zoneT = 0; }
+  show(v) { this.root.hidden = !v; if (!v) { this.kind = this.last = null; $('role').textContent = ''; $('count').textContent = ''; this.cn = null; this.buff(null); this.dizzy(null); this.fallen(null); this.raging(0); this.tags.clear(); $('say').classList.remove('on'); rage.stop(); } this.zoneT = 0; }
   /** 自己身上的紅包效果和剩餘時間 */
   buff(a) {
     const e = $('buff'), k = a && a.act !== 'dead' && BUFF[a.buff] ? a.buff : ''; if (k !== this.bk) { this.bk = k; e.hidden = !k; if (k) e.firstChild.textContent = BUFF[k][0]; this.bs = null; } if (!k) return;
@@ -35,7 +35,7 @@ export class Hud {
   /** 自己被炸暈：技能鈕變灰紫色加斜線，和冷卻的轉圈倒數分開 */
   dizzy(a) { const on = !!a; if (on !== this.dz) { this.dz = on; $('dizzy').hidden = !on; this.box.classList.toggle('stun', on); } if (on) $('dizzy').lastChild.style.setProperty('--k', (1 - stunK(a.actT)).toFixed(3)); }
   /** 自己被打飛：倒數 HUMAN.up 秒，數完就能動 */
-  fallen(a) { const l = a ? Math.max(0, HUMAN.up - a.actT) : 0, n = Math.ceil(l - .001); if (n !== this.fl) { this.fl = n; this.rise.style.display = n > 0 ? '' : 'none'; this.rise.firstChild.textContent = n + ' 秒後起身'; this.box.classList.toggle('stun', n > 0 || !!this.dz); } if (n > 0) this.rise.lastChild.style.transform = `scaleX(${(l / HUMAN.up).toFixed(3)})`; }
+  fallen(a) { const l = a ? Math.max(0, HUMAN.up - a.actT) : 0, n = Math.ceil(l - .001); if (n !== this.fl) { this.fl = n; this.zoneT = 0; /* 剛出現就讓名字避開 */ this.rise.style.display = n > 0 ? '' : 'none'; this.rise.firstChild.textContent = n + ' 秒後起身'; this.box.classList.toggle('stun', n > 0 || !!this.dz); } if (n > 0) this.rise.lastChild.style.transform = `scaleX(${(l / HUMAN.up).toFixed(3)})`; }
   /** 狂暴模式剩幾秒 */
   raging(l) { const n = Math.ceil(l - .001); if (n !== this.rg) { this.rg = n; this.rageBox.style.display = n > 0 ? '' : 'none'; this.rageBox.firstChild.textContent = `狂暴模式！${n} 秒`; this.glow.style.opacity = n > 0 ? 1 : 0; } if (n > 0) this.rageBox.lastChild.style.transform = `scaleX(${Math.min(1, l / GIFT.time.rage).toFixed(3)})`; }
   /** 頭上名字後面暫時多幾個字 */
@@ -44,7 +44,7 @@ export class Hud {
   /** sub 是第二行的小字 */
   say(t, sub = '') { const e = $('say'); e.textContent = t; if (sub) { const b = document.createElement('div'); b.textContent = sub; b.style.cssText = 'font-size:.72em;text-align:center;margin-top:4px;color:#ffd08a'; e.append(b); } e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); this.sayT = performance.now(); this.zoneT = 0; }
   flash() { const e = $('flash'); e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); }
-  count(v) { if (v === this.cn) return false; this.cn = v; this.zoneT = 0; const e = $('count'); e.textContent = v; e.classList.toggle('word', ('' + v).length > 1); e.classList.remove('pop'); if (v !== '') { void e.offsetWidth; e.classList.add('pop'); } return v !== ''; }
+  count(v) { if (v === this.cn) return false; this.cn = v; this.zoneT = 0; const e = $('count'); e.textContent = v; e.classList.toggle('word', ('' + v).length > 1); e.classList.remove('pop'); if (v !== '') { void e.offsetWidth; e.classList.add('pop'); if (this.last?.[1].length) this.names(...this.last); /* 名字同一格就讓開，不能等下一格 */ } return v !== ''; }
   /** 瞄準中：按鈕外圈的方向盤與取消區 */
   aim(A) { const e = $('aimpad'), c = $('acancel'); if (e.hidden === !!A) { this.root.classList.toggle('aiming', !!A); this.zoneT = 0; } e.hidden = c.hidden = !A; if (!A) return; e.style.left = A.cx + 'px'; e.style.top = A.cy + 'px'; const l = Math.hypot(A.dx, A.dy), k = l > AIM_R ? AIM_R / l : 1; e.firstChild.style.transform = `translate(${A.dx * k}px,${A.dy * k}px)`; e.classList.toggle('out', A.out); c.classList.toggle('on', A.out); }
   inCancel(x, y) { const r = $('acancel').getBoundingClientRect(); return r.width > 0 && Math.hypot(x - r.x - r.width / 2, y - r.y - r.height / 2) < r.width / 2 + 10; }

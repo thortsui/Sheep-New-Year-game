@@ -4,13 +4,15 @@ import { loadAll, setDetail } from './view_assets.js';
 import { buildMap, SUN, LIGHT } from './map.js';
 import { Human, Nian } from './view_actors.js';
 import { Fx } from './fx.js';
-import { ARENA, LOOK } from './config.js';
+import { ARENA, LOOK, GIFT } from './config.js';
 import { SkyFire } from './sky_fire.js';
 import { Gifts } from './gift.js';
 import { scaleOf } from './sim.js';
 
 const { sin, cos, PI, min, max, abs, atan2, hypot } = Math, clamp = (v, a, b) => min(b, max(a, v)), wrap = a => atan2(sin(a), cos(a)), step = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
 /* 由低到高：像素比上限、陰影、法線貼圖、天空煙火同時幾發 */
+/** 把 p 拉到離 to 最遠 d 公尺 */
+const pull = (p, to, d) => { const l = p.distanceTo(to); if (l > d) p.lerp(to, 1 - d / l); };
 const LEVELS = [{ dpr: .75, shadow: 0, detail: false, fire: 0 }, { dpr: 1, shadow: 0, detail: true, fire: 1 }, { dpr: 1.3, shadow: 1024, detail: true, fire: 2 }, { dpr: 1.75, shadow: 1024, detail: true, fire: 2 }];
 
 export class View {
@@ -38,7 +40,7 @@ export class View {
   sync(list, skinOf) {
     const seen = new Set(); for (const a of list) {
       seen.add(a.id); const key = a.role === 'nian' ? 'n' : 'h' + skinOf(a.id); let o = this.actors.get(a.id); if (o && o.key !== key) { this.drop(a.id); o = null; }
-      if (!o) { o = a.role === 'nian' ? new Nian() : new Human(skinOf(a.id)); o.key = key; o.id = a.id; o.yaw = a.yaw; o.k = scaleOf(a); this.detailOf(o); this.scene.add(o.group); this.actors.set(a.id, o); }
+      if (!o) { o = a.role === 'nian' ? new Nian() : new Human(skinOf(a.id)); o.key = key; o.id = a.id; o.yaw = a.yaw; o.k = scaleOf(a); this.detailOf(o); this.scene.add(o.group); this.actors.set(a.id, o); if (o.twins) this.r.compile(o.group, this.cam, this.scene); /* 分身的材質先編譯好，第一次叫人才不會頓一下 */ }
     }
     for (const id of [...this.actors.keys()]) if (!seen.has(id)) this.drop(id);
   }
@@ -50,11 +52,11 @@ export class View {
     const L = frame ? frame.actors : []; this.sync(L, skinOf); const sh = [];
     for (const a of L) { const o = this.actors.get(a.id); o.a = a; o.group.position.set(a.x, a.y, a.z); o.yaw += wrap(a.yaw - o.yaw) * (1 - Math.exp(-18 * dt)); o.group.rotation.y = o.yaw;
       // 紅包的變大、縮小：平順縮放，約 0.4 秒到位
-      const k = scaleOf(a); o.k += (k - o.k) * (1 - Math.exp(-9 * dt)); if (abs(o.k - k) < .004) o.k = k; o.group.scale.setScalar(o.k); o.update(dt, a, mood?.(a)); sh.push({ x: a.x, y: a.y, z: a.z, r: (a.role === 'nian' ? 2.5 + (o.puff || 0) * 2.6 : 1.15) * o.k }); }
+      const k = scaleOf(a); o.k += (k - o.k) * (1 - Math.exp(-9 * dt)); if (abs(o.k - k) < .004) o.k = k; o.group.scale.setScalar(o.k); o.update(dt, a, mood?.(a)); const q = { x: a.x, y: a.y, z: a.z, r: (a.role === 'nian' ? 2.5 + (o.puff || 0) * 2.6 : 1.15) * o.k }; sh.push(q); if (o.twins) { o.twins.update(dt, a); if (o.twins.k) for (const e of o.twins.list) if (e.s > .01) sh.push({ x: e.x, y: 0, z: e.z, r: q.r * e.s }); } }
     this.fx.me = me; this.fx.size ||= id => this.actors.get(id)?.k; this.fx.update(dt, this.cam, frame); for (const g of this.gifts.update(dt, frame?.gifts, this.map.userData.halo.px.value)) sh.push(g); this.fx.shadows(sh, frame?.wools);
     if (mode === 'follow' && this.actors.has(me)) { const o = this.actors.get(me); if (o.kind === 'nian') this.chase(dt, o); else this.track(dt, o); } else this.circle(dt, mode, me);
     this.fire.update(dt, atan2(this.look.x - this.camPos.x, this.look.z - this.camPos.z), LEVELS[this.level].fire, this.map.userData.halo.px.value);
-    this.cam.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); for (const o of this.actors.values()) { this.sp.center.copy(o.group.position); this.sp.center.y += (1 + (o.puff || 0)) * o.k; this.sp.radius = (2.6 + (o.puff || 0) * 1.2) * max(.7, o.k); let on = this.fr.intersectsSphere(this.sp);
+    this.cam.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)); for (const o of this.actors.values()) { this.sp.center.copy(o.group.position); this.sp.center.y += (1 + (o.puff || 0)) * o.k; this.sp.radius = (2.6 + (o.puff || 0) * 1.2) * max(.7, o.k) + (o.twins?.k ? GIFT.twin : 0); let on = this.fr.intersectsSphere(this.sp);
       // 人在畫面外、長影子還在畫面內時也要畫，影子才不會突然不見
       if (!on && this.sun.castShadow) { const h = (o.kind === 'nian' ? 2.4 : 1.7) * o.k + o.group.position.y, L = h / SUN.light.y / 2; this.sp.center.set(o.group.position.x - SUN.light.x * L, 0, o.group.position.z - SUN.light.z * L); this.sp.radius = L * .9 + .6; on = this.fr.intersectsSphere(this.sp); } o.group.visible = on; }
   }
@@ -98,8 +100,8 @@ export class View {
     this.dist += (t - this.dist) * (this.snap ? 1 : 1 - Math.exp(-(t < this.dist ? 16 : 4) * dt)); const k = min(t, this.dist), up = (1 - k) * 2.2 + this.over(p, bx * k, bz * k, dt); this.v.set(ax + bx * k, H + up, az + bz * k);
     // 沿著院牆走時鏡頭往院內讓，屋簷才不會佔掉半個畫面
     const mx = ARENA.half - 2.2 * max(0, 1 - abs(sx) * 1.6), mz = ARENA.half - 2.2 * max(0, 1 - abs(cz) * 1.6); if (abs(sx) < .62) this.v.x = clamp(this.v.x, -mx, mx); if (abs(cz) < .62) this.v.z = clamp(this.v.z, -mz, mz);
-    const f = this.snap ? 1 : 1 - Math.exp(-14 * dt); this.camPos.lerp(this.v, f);
-    const ah = 2.6 * k + .5 - (1 - k) * 2.4; this.v.set(p.x + sx * ah, eye - (1 - k) * .3, p.z + cz * ah); this.look.lerp(this.v, this.snap ? 1 : 1 - Math.exp(-16 * dt)); this.snap = false; this.apply(dt);
+    const f = this.snap ? 1 : 1 - Math.exp(-14 * dt); this.camPos.lerp(this.v, f); pull(this.camPos, this.v, 3);   // 衝撞很快：鏡頭最多落後 3 公尺，朝鏡頭衝時才不會從身上穿過去
+    const ah = 2.6 * k + .5 - (1 - k) * 2.4; this.v.set(p.x + sx * ah, eye - (1 - k) * .3, p.z + cz * ah); this.look.lerp(this.v, this.snap ? 1 : 1 - Math.exp(-16 * dt)); pull(this.look, this.v, 3); this.snap = false; this.apply(dt);
   }
   /** 中央香爐擋在鏡頭和角色之間時，把鏡頭抬高越過它 */
   over(p, bx, bz, dt) { this.lift = (this.lift || 0) + (this.block(p, bx, bz) * 1.7 - (this.lift || 0)) * (1 - Math.exp(-6 * dt)); return this.lift; }
