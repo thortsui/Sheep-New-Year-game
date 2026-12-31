@@ -8,11 +8,15 @@ export const BUFF = { cool: ['冷卻減半', '冷卻減半！變澎除外'], res
 const $ = i => document.getElementById(i); export const svg = d => `<svg viewBox="0 0 48 48" fill="none" stroke="#fff3d6" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 export const ICON = {
   charge: '<path d="M4 16h10M2 24h9M4 32h10"/><path d="M20 12c9-5 21 1 21 12s-12 17-21 12"/><path d="M27 19c5-1 8 2 7 6s-6 5-8 2"/>', butt: '<path d="M24 42V20M15 28l9-9 9 9"/><path d="M8 20C6 10 13 5 19 8M40 20c2-10-5-15-11-12"/>', puff: '<path d="M14 35a8 8 0 0 1-3-15 9 9 0 0 1 14-9 9 9 0 0 1 13 9 8 8 0 0 1-3 15 9 9 0 0 1-11 3 9 9 0 0 1-10-3z"/><path d="M20 24c2-4 9-3 8 1s-6 3-5 0"/>',
+  lock: '<circle cx="24" cy="24" r="11"/><path d="M24 5v9M24 34v9M5 24h9M34 24h9"/><circle cx="24" cy="24" r="2.5" fill="#fff3d6"/>',
   dash: '<path d="M10 12l12 12-12 12M24 12l12 12-12 12"/>', throw: '<rect x="15" y="19" width="17" height="22" rx="3" fill="#ffc861" stroke="#fff3d6" transform="rotate(14 24 30)"/><path d="M27 18c1-7 6-8 9-5M37 6v3M43 9l-3 2M43 16l-3-1"/>', rocket: '<path d="M34 6c5 1 7 3 8 8L26 30l-8-8z" fill="#ffc861"/><path d="M18 22l-7 2 5 5M26 30l-2 7-5-5M14 34L6 42"/>',
 };
 export const SKILL = { nian: [['charge', '衝撞'], ['butt', '頂'], ['puff', '變澎']], human: [['dash', '衝刺'], ['throw', '丟鞭炮'], ['rocket', '沖天炮']] };
 export class Hud {
-  constructor() { this.root = $('hud'); this.labels = new Map(); this.box = $('skills'); this.btn = [0, 1, 2].map(() => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<div></div><i></i><span></span><b></b>'; this.box.append(b); return b; }); $('flash').style.background = 'radial-gradient(ellipse at center,transparent 45%,rgba(255,150,20,.8))'; this.kind = null; this.t = -1; this.cdT = ['', '', '']; this.foes = new Map(); this.cn = null; this.tags = new Map();
+  constructor() { this.root = $('hud'); this.labels = new Map(); this.box = $('skills'); this.btn = [0, 1, 2].map(() => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<div></div><i></i><span></span><b></b>'; this.box.append(b); return b; });
+    // 年獸的鎖定鈕：第四顆，比招式鈕小，只有年獸看得到
+    { const b = this.lockB = document.createElement('button'); b.type = 'button'; b.id = 'lock'; b.hidden = true; b.innerHTML = svg(ICON.lock) + '<span>鎖定</span>'; b.setAttribute('aria-label', '鎖定'); b.setAttribute('aria-pressed', 'false'); this.box.append(b); }
+    $('flash').style.background = 'radial-gradient(ellipse at center,transparent 45%,rgba(255,150,20,.8))'; this.kind = null; this.t = -1; this.cdT = ['', '', '']; this.foes = new Map(); this.cn = null; this.tags = new Map();
     // 狂暴模式：四周暖紅色的光（慢慢亮、慢慢暗，不閃）和上方的倒數；被打飛：畫面中間偏下的「幾秒後起身」
     const box = (id, css, to, html = '') => { const e = document.createElement('div'); e.id = id; e.style.cssText = css; e.innerHTML = html; to.append(e); return e; };
     this.glow = box('rageglow', 'position:absolute;inset:0;opacity:0;transition:opacity .7s;pointer-events:none;background:radial-gradient(ellipse at center,transparent 52%,rgba(255,96,16,.5) 100%);box-shadow:inset 0 0 0 4px rgba(255,190,70,.8)', this.root); this.root.prepend(this.glow);
@@ -23,7 +27,7 @@ export class Hud {
     const fit = () => { this.w = innerWidth; this.h = innerHeight; this.zoneT = 0; }; fit(); addEventListener('resize', fit);
   }
   setRole(k) {
-    if (this.kind === k) return; this.kind = k; this.box.hidden = !SKILL[k]; $('zone').hidden = !SKILL[k]; $('look').hidden = k !== 'nian'; this.box.dataset.role = k;
+    if (this.kind === k) return; this.kind = k; this.box.hidden = !SKILL[k]; $('zone').hidden = !SKILL[k]; $('look').hidden = k !== 'nian'; this.lockB.hidden = k !== 'nian'; this.box.dataset.role = k;
     if (SKILL[k]) SKILL[k].forEach(([i, n], j) => { const b = this.btn[j]; b.firstChild.innerHTML = svg(ICON[i]); b.children[2].textContent = n; b.setAttribute('aria-label', n); b.classList.remove('cool'); this.cdT[j] = b.lastChild.textContent = ''; /* 上一局留下的秒數要清掉，不然會疊在圖案上 */ });
   }
   show(v) { this.root.hidden = !v; if (!v) { this.kind = this.last = null; $('role').textContent = ''; $('count').textContent = ''; this.cn = null; this.buff(null); this.dizzy(null); this.fallen(null); this.raging(0); this.tags.clear(); $('say').classList.remove('on'); rage.stop(); } this.zoneT = 0; }
@@ -48,6 +52,8 @@ export class Hud {
   /** 瞄準中：按鈕外圈的方向盤與取消區 */
   aim(A) { const e = $('aimpad'), c = $('acancel'); if (e.hidden === !!A) { this.root.classList.toggle('aiming', !!A); this.zoneT = 0; } e.hidden = c.hidden = !A; if (!A) return; e.style.left = A.cx + 'px'; e.style.top = A.cy + 'px'; const l = Math.hypot(A.dx, A.dy), k = l > AIM_R ? AIM_R / l : 1; e.firstChild.style.transform = `translate(${A.dx * k}px,${A.dy * k}px)`; e.classList.toggle('out', A.out); c.classList.toggle('on', A.out); }
   inCancel(x, y) { const r = $('acancel').getBoundingClientRect(); return r.width > 0 && Math.hypot(x - r.x - r.width / 2, y - r.y - r.height / 2) < r.width / 2 + 10; }
+  /** 鎖定鈕亮不亮；no＝按了但沒有人可以鎖，搖一下 */
+  locked(on, no = false) { const b = this.lockB; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); if (no) { b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); } }
   deny(i) { const b = this.btn[i]; b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); }
   press(i, ok) { const b = this.btn[i]; if (ok) { b.classList.remove('go'); void b.offsetWidth; b.classList.add('go'); } }
   /** 每幀更新；只有值變了才碰 DOM */

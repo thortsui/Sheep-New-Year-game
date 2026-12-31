@@ -107,6 +107,10 @@ export const AUTO = { human: '玩家', npc: '電腦', nian: '羊獸' };
 
 /** 年獸滑螢幕轉視角：手指每滑 1 像素（CSS 像素，直式橫式一樣長）轉幾弧度。.0095＝滑 330 像素轉半圈 */
 export const LOOK = { turn: .0095 };
+/** 年獸的鎖定（只在自己的畫面上，不經過房主）：按一下開、再按一下關，視角自動對準一個一般人。
+ *  far＝鎖住的人超過幾公尺、而且有別人近了 gap 公尺以上才換人；他被打飛、躺著時有別人站著就換。turn＝視角最快每秒轉幾弧度，ease＝大約幾秒轉到位；near＝貼到幾公尺內視角就不再跟（太近時方向變太快）。
+ *  走路方向固定成八個方向：推搖桿的方向要偏離現在這一格超過半格（22.5 度）再加 slack 才換下一格，被鎖的人小幅移動時身體和腳才不會一直轉來轉去。drag＝手指滑超過幾像素才算自己轉視角（會解除鎖定） */
+export const LOCK = { far: 22, gap: 3, turn: 7, ease: .14, near: .8, slack: 9 * Math.PI / 180, drag: 14 };
 
 export const NET = {
   proto: 1, prefix: 'thortsui-sheepyear-',

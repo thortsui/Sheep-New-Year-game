@@ -27,7 +27,7 @@ export class Guide {
     this.act = act; this.onSkip = onSkip; this.open = false; this.brief = false; this.page = 0; const G = GAME, R = GIFT, P = this.pages = [];
     const add = (t, ...l) => { const s = el('section', 'gpage'); s.setAttribute('aria-label', t); s.append(el('h3', '', t), ...l); P.push(s); return s; }, list = (c, ...l) => { const u = el('ul', c); u.append(...l); return u; };
     add('誰會贏？', list('glist two2', line(PIC.nian, '年獸', `撐過 ${G.time} 秒就贏`), line(PIC.human, '一般人', `${G.time} 秒內炸倒所有年獸就贏`)));
-    add('怎麼操作？', list('glist', line(PIC.stick, '左手推搖桿', '走路'), line(PIC.tap, '右手按按鈕', '放招式'), line(PIC.swipe, '年獸：滑右邊螢幕', '轉視角'), line(PIC.aim, '一般人：按住拖曳', '瞄準，放開就發射')), el('p', 'gkey', '電腦鍵盤：WASD 走路，J、K、L 放招'));
+    add('怎麼操作？', list('glist', line(PIC.stick, '左手推搖桿', '走路'), line(PIC.tap, '右手按按鈕', '放招式'), line(PIC.swipe, '年獸：滑右邊螢幕', '轉視角；按「鎖定」自動對準人'), line(PIC.aim, '一般人：按住拖曳', '瞄準，放開就發射')), el('p', 'gkey', '電腦鍵盤：WASD 走路，J、K、L 放招，H 鎖定'));
     const col = (n, role) => { const d = el('div', 'gcol ' + role); d.append(el('h4', '', n), list('gskill', ...skills(role, 0))); return d; }, two = el('div', 'gcols'); two.append(col('年獸', 'nian'), col('一般人', 'human')); add('有什麼招式？', two);
     add('要記得！', list('glist', line(PIC.gift, '碰到紅包，效果隨機', `年獸會叫分身；狂暴 ${R.time.rage} 秒沒冷卻，變澎除外`), line(PIC.rain, `最後 ${R.rush} 秒`, '會下紅包雨'), line(PIC.dizzy, '年獸被炸到', `會暈 ${NIAN.stun.time} 秒，快趁機進攻`), line(PIC.cut, '一般人被打飛', `${HUMAN.up} 秒後才能動，準備中的沖天炮也沒了`)));
     this.track = $('gtrack'); this.track.append(...P); this.dots = P.map((_, i) => { const b = el('i'); $('gdots').append(b); return b; });

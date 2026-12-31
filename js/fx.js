@@ -174,6 +174,12 @@ export class Fx {
 return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(fract((abs(p.x)-p.y+time*3.)*.6)-.5)),f=smoothstep(h.y,h.y-1.2,p.y);vec3 c=mix(vec3(.12,.62,.95),vec3(.8,.97,1.),max(e,s*.8));c=mix(c,vec3(.45),off);gl_FragColor=vec4(c,max(.64,max(e*.95,s*.8))*mix(.35,1.,f)*(1.-.55*off));
 #include <colorspace_fragment>
 }` })); this.aims = [this.aimM]; for (let i = 0; i < 2; i++) { const m = new T.Mesh(this.aimM.geometry, this.aimM.material.clone()); m.name = 'aim' + (i + 1); m.visible = false; m.frustumCulled = false; m.renderOrder = 3; this.aims.push(m); scene.add(m); } this.aimM.name = 'aim'; this.aimM.visible = false; this.aimM.frustumCulled = false; this.aimM.renderOrder = 3; scene.add(this.aimM);
+    // 年獸鎖定的人：腳下一圈紅底白邊的準星（四段弧慢慢轉），只有自己看得到。顏色只有純紅、純白兩種，邊緣用距離算，不用貼圖
+    this.lockM = new T.Mesh(this.aimM.geometry, new T.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7, uniforms: { time: { value: 0 } }, vertexShader: 'varying vec2 p;void main(){p=position.xz*2.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: `uniform float time;varying vec2 p;void main(){float r=length(p),aa=max(fwidth(r),.0005),a=atan(p.y,p.x)+time*.9,g=abs(fract(a/1.5707963+.5)-.5)*1.5707963*r,gw=max(fwidth(g),.0005);
+float gap=smoothstep(.13-gw,.13+gw,g),o=smoothstep(.98,.98-aa*1.5,r)*smoothstep(.7,.7+aa*1.5,r)*gap,w=smoothstep(.92,.92-aa*1.5,r)*smoothstep(.77,.77+aa*1.5,r)*smoothstep(.19-gw,.19+gw,g);if(o<.01)discard;gl_FragColor=vec4(mix(vec3(.82,.05,.04),vec3(1.),w),o*.95);
+#include <colorspace_fragment>
+}` })); this.lockM.name = 'lockmark'; this.lockM.visible = false; this.lockM.frustumCulled = false; this.lockM.renderOrder = 3; scene.add(this.lockM);
     this.dots = new Fill(scene, new T.IcosahedronGeometry(.09, 1), new T.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false }), 48, 6); this.dots.m.name = 'aimdots'; this.dots.end();
     this.warn = new Warns(scene); this.low = false; this.last = new Map();
   }
@@ -289,6 +295,8 @@ return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(
       u.size.value.set((a.r || H.r) * 2, (a.r || H.r) * 2); o.rotation.y = 0; o.position.set(a.to.x, .05, a.to.z); this.dots.m.material.color.set(a.off ? '#8a8a8a' : '#c8f4ff'); const s = { kind: 'cracker', x: a.x, z: a.z, y0: H.hand, tx: a.to.x, tz: a.to.z, high: H.high, dur: 1 }; Q.identity(); for (let i = 0; i < 14; i++) { const p = pose({ ...s, t: (i + this.t * 2.5 % 1) / 14 }); this.dots.put(M.compose(V.set(p.x, p.y, p.z), Q, S.setScalar(1))); }
     }); this.dots.end();
   }
+  /** 年獸鎖定的人腳下的準星；t＝{x,z,r 半徑} 或 null */
+  mark(t) { const m = this.lockM; m.visible = !!t; if (!t) return; m.material.uniforms.time.value = this.t; m.position.set(t.x, .06, t.z); m.scale.set(t.r * 2, 1, t.r * 2); }
   /** 腳下的圓形陰影 */
   shadows(list, wools) { this.sh.begin(); Q.identity(); for (const a of list) { const s = (a.r || 1) * max(.35, 1 - (a.y || 0) * .2); this.sh.put(M.compose(V.set(a.x, .022, a.z), Q, S.set(s, 1, s))); } if (wools) for (const w of wools) this.sh.put(M.compose(V.set(w.x, .022, w.z), Q, S.set(.75, 1, .75))); this.sh.end(); }
   clear() { for (const k in this.P) this.P[k].clear(); this.show.length = 0; this.last.clear(); this.st.clear(); this.trail.clear(); this.shake = 0; this.warn.set([], 0); this.aim(null); }
