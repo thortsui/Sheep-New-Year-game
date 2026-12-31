@@ -1,4 +1,4 @@
-// 斷招畫面：拖曳瞄準時被打飛會取消、放開也不發射、搖桿不受影響；丟鞭炮、沖天炮、衝刺被打斷時的提示，炮和預警一起消失。約 45 秒。PW=<playwright-core 資料夾> node tests/view_cut.mjs
+// 斷招畫面：拖曳瞄準時被打飛會取消、放開也不發射、搖桿不受影響；衝刺被打斷時的提示；丟完、射完被打飛，炮照飛照炸。約 45 秒。PW=<playwright-core 資料夾> node tests/view_cut.mjs
 import { open, sizes, finish } from './view_env.mjs'; const fails = [];
 await Promise.all(sizes.map(async ([w, h]) => {
   const { p, c, tag, shot, ms, done } = await open({ w, h, query: '&bots=3' }), ok = (n, y, x) => { console.log(tag, y ? '通過' : '失敗', n); if (!y) fails.push(`${tag} ${n} ${JSON.stringify(x ?? '')}`); };
@@ -16,12 +16,13 @@ await Promise.all(sizes.map(async ([w, h]) => {
       await T('touchEnd', [[...P, 2]]); await ms(100); await T('touchMove', [[J[0] - 40, J[1], 1]]); await ms(5200); a = await st(); ok(`${name}：放開手指、落地後都沒有射出，搖桿照樣能推`, a.fired === 0 && !a.own && !a.want && a.x < -.3 && ['idle', 'run'].includes(a.act), a); await T('touchEnd', []); await ms(120); a = await st(); ok(`${name}：放開搖桿歸零`, a.x === 0 && a.id === null, a);
     }
     for (const [key, i, name] of [['KeyL', 2, '沖天炮'], ['KeyK', 1, '鞭炮'], ['KeyJ', 0, '衝刺']]) {
-      await reset(); await p.evaluate(() => { const a = A(sheep.s.me); a.buff = 'triple'; a.buffT = 9; }); await p.keyboard.press(key); await p.waitForFunction(k => A(sheep.s.me).act === k, ['dash', 'throw', 'rocket_warn'][i], { polling: 5, timeout: 2000 }); await butt(); await p.waitForFunction(() => A(sheep.s.me).act === 'fly', null, { polling: 10, timeout: 2000 }); await ms(120); const a = await st(); if (i === 1) await shot('斷招提示');
-      ok(`${name}被打斷：保留頂飛提示，多一行「招式被打斷！」`, a.say.includes('被年獸頂飛了') && a.say.includes('招式被打斷！') && a.cut[0] === i, a); ok(`${name}被打斷：畫面上沒有炮`, !a.shots && !a.own, a); await ms(5200); const b = await st(); ok(`${name}被打斷：之後沒有爆炸，也沒有自己補放`, !b.boom && b.fired === (i ? 0 : 1) && ['idle', 'run'].includes(b.act), b);
+      await reset(); await p.evaluate(() => { const a = A(sheep.s.me); a.buff = 'triple'; a.buffT = 9; }); await p.keyboard.press(key); await p.waitForFunction(k => A(sheep.s.me).act === k, ['dash', 'throw', 'rocket'][i], { polling: 5, timeout: 2000 }); await butt(); await p.waitForFunction(() => A(sheep.s.me).act === 'fly', null, { polling: 10, timeout: 2000 }); await ms(120); const a = await st(); if (i === 1) await shot('收招被打飛');
+      if (i) { ok(`${name}收招中被打飛：只說被頂飛，不說打斷`, a.say.includes('被年獸頂飛了') && !a.say.includes('打斷') && a.cut[0] === -1, a); } else ok(`${name}被打斷：保留頂飛提示，多一行「招式被打斷！」`, a.say.includes('被年獸頂飛了') && a.say.includes('招式被打斷！') && a.cut[0] === 0, a);
+      await ms(5200); const b = await st(); ok(`${name}：${i ? '射出去的三顆照樣爆炸' : '沒有爆炸'}，也沒有自己補放`, b.boom === (i ? 3 : 0) && b.fired === 1 && ['idle', 'run'].includes(b.act), b);
       const out = await p.evaluate(() => { const e = document.getElementById('say'), r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }); ok(`${name}：提示沒有超出畫面`, !out);
     }
-    // 對方看不到被取消的落點預警
-    await reset(); const v = await p.evaluate(async () => { const { warnsOf } = await import('./js/sim.js'), S = sheep.s.sim; S.skill(sheep.s.me, 1); const a = warnsOf(S.s).filter(q => q.side === 'human').length; S.knock(A(sheep.s.me), A(2), 0, 'butt'); return [a, warnsOf(S.s).filter(q => q.side === 'human').length]; }); ok('落點預警跟著鞭炮消失', v[0] === 1 && v[1] === 0, v);
+    // 被打飛後，已經丟出去的落點預警還在
+    await reset(); const v = await p.evaluate(async () => { const { warnsOf } = await import('./js/sim.js'), S = sheep.s.sim; S.skill(sheep.s.me, 1); const a = warnsOf(S.s).filter(q => q.side === 'human').length; S.knock(A(sheep.s.me), A(2), 0, 'butt'); return [a, warnsOf(S.s).filter(q => q.side === 'human').length]; }); ok('被打飛後落點預警還在', v[0] === 1 && v[1] === 1, v);
   } catch (e) { fails.push(tag + ' ' + e.stack); await shot('失敗'); }
   fails.push(...(await done()).map(b => tag + ' 主控台 ' + b));
 }));

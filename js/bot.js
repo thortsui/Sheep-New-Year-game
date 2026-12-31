@@ -67,7 +67,7 @@ function decide(sim, s, a, m) {
   if (s.rage > 0) { m.rest = 0; for (let i = 0; i < 3; i++) m.ready[i] = Math.min(m.ready[i], m.t); }   // 狂暴模式（全場都看得到）：能放就放
   if ((m.mood -= BOT.think) <= 0) { m.mood = rnd(.8, 2.4); if (chance(.55)) m.side = -m.side; m.wob = rnd(-.35, .35); m.pref = rnd(...BOT.human.keep); m.greedy = chance(BOT.human.greedy); m.lazy = chance(P.lazy); m.gift = chance(P.gift); m.pace = rnd(...BOT.nian.pace); }
   // 想走卻一直在原地（推牆或左右猶豫）：換個方向走一下
-  if (busy || m.sp < .3 || hyp(a.x - m.x, a.z - m.z) > .3) { m.x = a.x; m.z = a.z; m.still = m.t; } if (m.t - m.still > .6) { m.still = m.t; m.free = m.t + .7; m.esc = rnd(-Math.PI, Math.PI); m.around = 0; }
+  if (busy || m.sp < .3 || hyp(a.x - m.x, a.z - m.z) > HUMAN.speed * .065) { m.x = a.x; m.z = a.z; m.still = m.t; } if (m.t - m.still > .6) { m.still = m.t; m.free = m.t + .7; m.esc = rnd(-Math.PI, Math.PI); m.around = 0; }
   if (!v.foes.length) { m.sp = 0; return; }
   if (m.was === 'charge' || m.was === 'butt') { if (!busy) { const c = m.crowd; if (chance((m.was === 'charge' ? P.restCharge : P.restButt) + c * P.crowdRest)) m.rest = m.t + rnd(...P.rest) * (1 + c * .4); } } m.was = a.act;
   (a.role === 'nian' ? nian : human)(sim, s, a, m, v, busy); if (m.t < m.free) { m.go = steer(a, m, m.esc, v.warns, radius(a.role), () => .4); m.sp = 1; }
@@ -98,11 +98,11 @@ function human(sim, s, a, m, v, busy) {
   if (hot.length || t.act === 'puff') return; const slip = () => chance(H.slip) ? H.slipBy : 1;
   const slow = hyp(t.vx, t.vz) < 1.5 || t.act === 'charge_end' || t.act === 'butt' || t.act === 'stun';
   if (can(2) && d > H.rocket[0] && d < H.rocket[1] && chance(s.rage > 0 ? BOT.rage.rocket : slow ? .5 : .16) && clear(a, t, .3)) {
-    const T = HUMAN.rocket.warn + d / HUMAN.rocket.speed, k = t.act === 'charge' || t.act === 'stun' ? 0 : rnd(...H.lead), px = t.x + t.vx * T * k, pz = t.z + t.vz * T * k; if (sim.skill(a.id, 2, Math.atan2(px - a.x, pz - a.z) + bell(H.miss * slip()))) return;
+    const T = d / HUMAN.rocket.speed, k = t.act === 'charge' || t.act === 'stun' ? 0 : rnd(...H.lead), px = t.x + t.vx * T * k, pz = t.z + t.vz * T * k; if (sim.skill(a.id, 2, Math.atan2(px - a.x, pz - a.z) + bell(H.miss * slip()))) return;
   }
   let air = 0; for (const q of s.shots) if (q.kind === 'cracker' && !q.reflected) air++;   // 同伴正在丟、或已經在天上的鞭炮（都看得到）就先等等，不要一起浪費
-  if (can(1) && d > 2.5 && chance(s.rage > 0 ? BOT.rage.throw : (slow ? H.punish : H.wild) / (1 + air * H.turns))) {   // 準備加飛行要一段時間才炸，所以丟在年獸要跑到的地方；牠追到人就會停，不會抓超過自己
-    const v = hyp(t.vx, t.vz), l = t.act === 'charge' || t.act === 'stun' ? 0 : Math.min(v * (HUMAN.throw.warn + HUMAN.throw.fly) * rnd(...H.throwLead), d * .8), k = v > .5 ? l / v : 0, off = H.throwMiss * slip(); sim.skill(a.id, 1, aim, { x: t.x + t.vx * k + bell(off), z: t.z + t.vz * k + bell(off) });
+  if (can(1) && d > 2.5 && chance(s.rage > 0 ? BOT.rage.throw : (slow ? H.punish : H.wild) / (1 + air * H.turns))) {   // 飛過去要一段時間才炸，所以丟在年獸要跑到的地方；牠追到人就會停，不會抓超過自己
+    const v = hyp(t.vx, t.vz), l = t.act === 'charge' || t.act === 'stun' ? 0 : Math.min(v * HUMAN.throw.fly * rnd(...H.throwLead), d * .8), k = v > .5 ? l / v : 0, off = H.throwMiss * slip(); sim.skill(a.id, 1, aim, { x: t.x + t.vx * k + bell(off), z: t.z + t.vz * k + bell(off) });
   }
 }
 
