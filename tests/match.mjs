@@ -34,6 +34,9 @@ test('殘留的槽位、沒回應的房主：很快跳過', async () => {
   const { P, net, add, close } = world(), T = net.transport(), N = await T.open(); await N.claim(slot(0), 'x'.repeat(32)); await N.claim(slot(1), 'x'.repeat(32)); T.down = true; add(2); const s = Date.now(); await until(() => P.every(p => p.room), 14000, show(P)); await until(() => sizes(P) === '2', 9000, show(P)); console.log(`    跳過兩個壞槽 ${Date.now() - s} 毫秒`); assert.ok(P[0].R.slot >= 2);
   T.down = false; N.close(); await until(() => P[0].R.slot === 0 && P[1].R.slot === 0, 30000, show(P)); assert.equal(sizes(P), '2', '搬槽時大家不用動'); add(4); await until(() => sizes(P) === '6' && playing(P), 16000, show(P)); close();
 });
+test('等人的房主把頁面收起來又恢復：槽位登記得回來，新的人找得到', async () => {
+  const { P, add, close } = world(); add(1); await P[0].done; const n = P[0]; n.pagehide(); await wait(300); n.show(); await wait(2500); assert.ok(n.alias && Number.isInteger(n.R.slot), '重新占到槽'); add(1); await until(() => sizes(P) === '2', 9000, show(P)); close();
+});
 test('房主手機凍住再回來：不會有兩個房主', async () => {
   const { P, add, close } = world(); add(1); await P[0].done; freeze(P[0]); add(2); await until(() => P.slice(1).every(p => p.room) && sizes(P.slice(1)) === '2', 16000, show(P)); P[0].tr0.down = false; P[0].asleep = false; await until(() => sizes(P) === '3' && P.filter(p => p.isHost).length === 1, 30000, show(P)); close();
 });

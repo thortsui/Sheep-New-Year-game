@@ -1,7 +1,7 @@
 // 所有可調的數值都在這裡。距離公尺、時間秒（NET 是毫秒）。
 // 【定】＝使用者決定，不可自行更改；其餘是建議值，可以調。規則說明見 docs/遊戲規格.md
 
-export const VERSION = '15';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
+export const VERSION = '16';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
 
 /** 場地：以原點為中心的正方形，角色中心可走 ±half。blocks 是障礙物（擋人、擋衝撞、擋沖天炮）；h 是畫面用的參考高度 */
 export const ARENA = {
@@ -118,7 +118,7 @@ export const NET = {
   giveUp: 60000,     // 換房主最久等多久
   hidden: 2500,      // 房主切到背景多久就主動交棒
   try: 11000, tryLong: 60000,   // 加入時最久自動試多久：打房號、找不到；用連結進來或房主沒回應
-  dial: 9000, redial: 3500, candDial: 3500, hello: 6000, pending: 40,   // pending 是同時等報到的連線數，要大於 maxPlayers，換房主時大家會一起連過來
+  dial: 9000, dialMore: 15000, candDial: 3500, hello: 6000, pending: 40,   // dialMore：上一次對方有回話卻沒接通，第二次多等一點；pending 是同時等報到的連線數，要大於 maxPlayers，換房主時大家會一起連過來
   guest: { msg: 2048, cast: 32, rate: 20, burst: 50, castRate: 35, castBurst: 70, strikes: 20, flood: 200 }, // 訪客資料上限
 };
 
@@ -140,5 +140,5 @@ export const MATCH = {
   again: 30000,        // 打完多久沒按「再玩一局」就請出去
   hold: 4000, choose: 2000, lost: 4000,   // 等人時換房主、斷線保留都比遊戲中短
   dial: 5000, claim: 6000, stale: 20000,  // 連線、登記的時限；沒回應的槽多久內不再試
-  tend: [5000, 20000], verify: 45000,     // 往前面的槽合併、確認槽位的間隔
+  tend: [5000, 20000], verify: 45000, first: 6000,     // 往前面的槽合併、確認槽位的間隔
 };

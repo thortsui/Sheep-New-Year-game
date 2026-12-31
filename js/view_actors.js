@@ -102,6 +102,8 @@ float b=1.+(l-1.)*.42+.05*sin(n.x*7.+1.)*sin(n.y*8.)*sin(n.z*7.+2.)+.025*sin(n.y
     s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight+=vec3(1.,.5,.2)*pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),3.)*.4;\n#include <opaque_fragment>');
   }; mat.customProgramCacheKey = () => plain ? 'balloon2' : 'balloon'; return mat;
 }
+/** 腿長（公尺，體型 1 倍時；前腳 0.70、後腳 0.71） */
+const LEG = .7;
 const D2R = PI / 180, NB = ['spine', 'chest', 'neck', 'head', 'jaw', 'frontUpperL', 'frontLowerL', 'frontUpperR', 'frontLowerR', 'backUpperL', 'backLowerL', 'backFootL', 'backUpperR', 'backLowerR', 'backFootR', 'tail_0', 'tail_1', 'tail_2', 'earL_0', 'earR_0'];
 /** 變澎時要一起搬到球面上的骨頭 */
 const PUFFED = ['hips', 'neck', 'head', 'frontUpperL', 'frontUpperR', 'backUpperL', 'backUpperR', 'tail_0'];
@@ -136,10 +138,15 @@ export class Nian {
   /** 被炸到：身體往後仰一下。只疊在原本的動作上，不會蓋掉正在用的技能；(x,z)＝被推去的方向 */
   hit(x = 0, z = 0) { this.hitT = .32; const l = Math.hypot(x, z); this.hv = l > .01 ? [x / l, z / l] : [-sin(this.group.rotation.y), -cos(this.group.rotation.y)]; }
   update(dt, a, mood) {
-    this.t += dt; const t = this.t, act = mood || a.act || 'idle', T0 = a.actT || 0, W = {}, S = (n, x, y = 0, z = 0) => W[n] = [x, y, z]; let sp = Math.hypot(a.vx || 0, a.vz || 0); if (mood) sp = 0; this.sp += (min(sp / (this.k || 1), 15) - this.sp) * min(1, dt * 12);   // 體型越大步伐越慢，縮小時小碎步
-    const run = clamp(this.sp / 2.5), p = (this.ph += dt * (this.sp * 1.75 + run * 3)), s = sin(p), s2 = sin(p + .55), c = cos(p), br = sin(t * 2) * 2; let pit = 0, lift = 0, puff = 0, roll = 0, rate = 18, push = 0, wag = 0, sway = 0; if (this.was !== act) { if (this.was === 'puff') this.sv = -7; this.was = act; }
+    this.t += dt; const t = this.t, act = mood || a.act || 'idle', T0 = a.actT || 0, W = {}, S = (n, x, y = 0, z = 0) => W[n] = [x, y, z]; let sp = Math.hypot(a.vx || 0, a.vz || 0); if (mood) sp = 0; this.sp += (min(sp / (this.k || 1), 22) - this.sp) * min(1, dt * 12);   // 體型越大步伐越慢，縮小時小碎步
+    // 步伐：每隻腳一圈分成「著地往後掃」和「抬起來收回前面」兩段。往後掃的速度＝前進速度，蹄碰地的時候才不會滑；跑越快掃得越快、騰空越久（像馬在奔），步頻只增加一點點，不會快到像抽搐
+    const run = clamp(this.sp / 2.5), pace = min(4, 1 + .19 * this.sp), A = min(.8, run * (.35 + .045 * this.sp)), land = clamp(2 * A * LEG * pace / max(this.sp, .1), .15, .6), p = (this.ph += dt * pace * 2 * PI), s = sin(p), c = cos(p), br = sin(t * 2) * 2;
+    /** 一隻腳現在的 [往後擺幾度, 抬起來多少 0～1]；off 是這隻腳比左前腳晚多少圈 */
+    const leg = off => { const u = ((p / (2 * PI) - off) % 1 + 1) % 1; if (u < land) return [A * (2 * u / land - 1) / D2R, 0]; const y = (u - land) / (1 - land); return [A * cos(PI * y) / D2R, sin(PI * y)]; }, [fl, flh] = leg(0), [fr, frh] = leg(.09), [bl, blh] = leg(.5), [bk, bkh] = leg(.59); let pit = 0, lift = 0, puff = 0, roll = 0, rate = 18, push = 0, wag = 0, sway = 0; if (this.was !== act) { if (this.was === 'puff') this.sv = -7; this.was = act; }
     S('spine', br * .4 + run * 4 * c); S('chest', run * -4 * c); S('neck', br + run * (6 + 7 * s)); S('head', -br - run * (5 + 6 * s), (1 - run) * sin(t * .8) * 14); S('jaw', 4 + run * 7 + br); S('tail_0', run * 18 + sin(t * 3) * 6, 0, sin(t * 4) * 10); S('tail_1', 0, 0, sin(t * 4 - .6) * 10); S('tail_2', 0, 0, sin(t * 4 - 1.2) * 12); S('earL_0', 0, 8 + 8 * sin(t * 2.3), 0); S('earR_0', 0, -8 - 8 * sin(t * 2.3), 0);
-    S('frontUpperL', run * (-6 - 46 * s)); S('frontLowerL', run * (12 + 34 * max(0, c))); S('frontUpperR', run * (-6 - 46 * s2)); S('frontLowerR', run * (12 + 34 * max(0, cos(p + .55)))); S('backUpperL', run * (6 + 40 * s)); S('backLowerL', run * (8 - 26 * max(0, c))); S('backFootL', run * (8 + 14 * max(0, c))); S('backUpperR', run * (6 + 40 * s2)); S('backLowerR', run * (8 - 26 * max(0, c))); S('backFootR', run * (8 + 14 * max(0, c))); lift = run * (.05 + .1 * max(0, -c)); pit = run * .1 * s;
+    S('frontUpperL', fl); S('frontLowerL', run * 62 * flh); S('frontUpperR', fr); S('frontLowerR', run * 62 * frh); S('backUpperL', bl); S('backLowerL', run * 40 * blh); S('backFootL', run * -30 * blh); S('backUpperR', bk); S('backLowerR', run * 40 * bkh); S('backFootR', run * -30 * bkh);
+    // 身體像搖搖馬：前腳著地時前面低、後腳著地時後面低，四腳都離地的那一下往上彈。前後腳著地的中間點都不抬高，蹄才碰得到地
+    { const q = p - (land / 2 + .045) * 2 * PI; pit = run * .035 * cos(q); lift = run * (.035 * (1 - cos(2 * q)) + .027 * max(0, cos(q))); }
     if (act === 'charge') { S('neck', 38 + 5 * s); S('head', 4); S('jaw', 10); rate = 60; pit = .06; lift += .04; }
     else if (act === 'charge_end') { const k = 1 - ease(clamp(T0 / NIAN.charge.back)); S('neck', 10 * k); S('head', -12 * k); S('jaw', 12); S('chest', -5 * k); S('frontUpperL', -30 * k); S('frontUpperR', -26 * k); S('frontLowerL', 6 * k); S('frontLowerR', 6 * k); S('backUpperL', -22 * k); S('backUpperR', -18 * k); pit = -.08 * k; lift = 0; S('tail_0', 14 * k); rate = 45; }   // 收招：四腳撐住煞車
     else if (act === 'butt') { // 沒有前搖：一按就撞出去，頭從左甩到右（正面 180 度），剩下的時間慢慢收回來
@@ -154,8 +161,9 @@ export class Nian {
     else if (act === 'cheer') { const j = abs(sin(t * 4.4)); lift = j * .3; pit = -.3 * j; S('neck', -14); S('head', -12 + sin(t * 9) * 6); S('jaw', 30); S('frontUpperL', -36 * j); S('frontUpperR', -30 * j); S('backUpperL', 16 * j); S('backUpperR', 16 * j); }
     else if (act === 'sad') { S('neck', 30); S('head', 14, sin(t * 1.5) * 12); }
     let tipX = 0, tipZ = 0; if (this.hitT > 0) { this.hitT = max(0, this.hitT - dt); const k = sin(PI * min(1, (1 - this.hitT / .32) * .85 + .15)) * .2, y = this.group.rotation.y, [x, z] = this.hv; tipX = k * (x * sin(y) + z * cos(y)); tipZ = -k * (x * cos(y) - z * sin(y)); if (act === 'idle' || act === 'run') S('neck', -12 * k * 5); }   // 往被推的方向傾斜
-    const k = 1 - Math.exp(-rate * dt); for (const n of NB) { const q = this.cur[n], w = W[n] || [0, 0, 0], b = this.bones[n]; for (let i = 0; i < 3; i++) q[i] += (w[i] - q[i]) * k; b?.rotation.set(q[0] * D2R, q[1] * D2R, q[2] * D2R); }
-    this.pit += (pit - this.pit) * k; this.lift += (lift - this.lift) * k; this.roll += (roll - this.roll) * (1 - Math.exp(-10 * dt)); if (act === 'puff') this.puff = puff; else this.puff *= Math.exp(-16 * dt);
+    const k = 1 - Math.exp(-rate * dt), kl = 1 - Math.exp(-max(rate, 18 + 60 * run) * dt);   // 跑的時候腿要跟緊步伐：照平常的速度慢慢跟，擺幅會縮水、時間也會晚，蹄就變成在往前伸的時候碰地
+    for (const n of NB) { const q = this.cur[n], w = W[n] || [0, 0, 0], b = this.bones[n], f = /^(front|back)/.test(n) ? kl : k; for (let i = 0; i < 3; i++) q[i] += (w[i] - q[i]) * f; b?.rotation.set(q[0] * D2R, q[1] * D2R, q[2] * D2R); }
+    this.pit += (pit - this.pit) * kl; this.lift += (lift - this.lift) * kl; this.roll += (roll - this.roll) * (1 - Math.exp(-10 * dt)); if (act === 'puff') this.puff = puff; else this.puff *= Math.exp(-16 * dt);
     // 彈簧：縮放的餘震（脹開、漏完氣之後抖幾下）
     for (let h = dt; h > 0; h -= .012) { const q = min(h, .012); this.sv += (-this.sq * 520 - this.sv * 13) * q; if (act !== 'puff' || T0 >= PUFF.pop) this.sq += this.sv * q; else this.sv = 0; }
     const f = this.puff, o = min(1, f), B = this.bones, P0 = this.p0, r = BALL.r * max(1, f), on = (n, x, y, z, s) => { const v = B[n].position.copy(P0[n]); if (o > .001) v.set(v.x + (x - v.x) * o, v.y + (y - v.y) * o, v.z + (z - v.z) * o); B[n].scale.setScalar(1 + (s - 1) * o); };

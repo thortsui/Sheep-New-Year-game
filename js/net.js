@@ -2,14 +2,17 @@
 // 改自 Ice cream game 的 net.js。主要差別：每台裝置都有自己的位址、也都能被連，所以換房主時可以直接互連；房號只是另外登記的別名。
 import { NET } from './config.js';
 
-export class NetError extends Error { constructor(code, msg) { super(msg || WHY[code] || code); this.code = code; } }
+/** diag、same 只有連不通時才有，見 sketch() */
+export class NetError extends Error { constructor(code, msg, more) { super(msg || WHY[code] || code); this.code = code; Object.assign(this, more); } }
 /** 給玩家看的說明；NetError.code、error／end 事件的原因都查這裡。一律用 textContent 顯示 */
 export const WHY = {
   full: '房間已經滿了（最多 30 人）', version: '遊戲版本不同，請兩邊都重新整理網頁', oldguest: '有人的遊戲版本不同，進不來。請大家都重新整理網頁', nobody: '找不到這個房號。請確認號碼，並請房主打開遊戲畫面，不要切到別的 App',
-  unreachable: '連不到房主。請房主打開遊戲畫面，不要切到別的 App；還是不行就連同一個 Wi-Fi 再試', nat: '找到房主了，但兩邊網路連不起來。請連同一個 Wi-Fi，或換成行動網路再試', signal: '連不上媒合服務。請檢查網路，再按一次', lib: '連線程式載入失敗，請重新整理',
+  unreachable: '連不到房主。請房主打開遊戲畫面，不要切到別的 App；還是不行，就請房主重新整理網頁', nat: '找到房主了，但兩邊網路連不起來。請先關掉 VPN 或私密轉送；還是不行，就一個人換個網路（行動網路、手機熱點）再試', lan: '找到房主了，你們看起來在同一個網路，但裝置之間連不起來。請其中一個人換一種網路（Wi-Fi 改行動網路，或行動網路改 Wi-Fi），或大家連同一支手機的熱點。有開 VPN 或私密轉送請先關掉', block: '這台裝置沒辦法建立連線。請先關掉 VPN、私密轉送或擋廣告的程式，再試一次', signal: '連不上媒合服務。請檢查網路，再按一次', lib: '連線程式載入失敗，請重新整理',
   unsupported: '這個瀏覽器不支援連線功能', code: '房號是 6 位數字', timeout: '一直連不回房間，請重新加入', kicked: '房主請你離開了房間', idle: '你沒有按「再玩一局」，已經離開配對', mfull: '這一間剛好滿了', mbusy: '這一間已經開始了', left: '已離開房間', busy: '現在加入的人太多，請再試一次',
   few: '至少要 2 個人才能開始', volunteer: '自願當年獸的人不夠，請再找人自願，或改用隨機、指定', pick: '請先指定誰當年獸，並至少留 1 個一般人', host: '只有房主可以這樣做',
 };
+/** 有回話卻連不通時，細分是哪一種。same 只看兩邊對外位址相同，同一家電信的行動網路、同一個 VPN 也會這樣，所以 lan 的說明不能講死 */
+export const natWhy = e => e.diag?.startsWith('0-') ? 'block' : e.same ? 'lan' : 'nat';
 export const wait = ms => new Promise(r => setTimeout(r, ms));
 export const hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
 export const newCode = () => { const a = new Uint32Array(1); do crypto.getRandomValues(a); while (a[0] >= 4294000000); return String(a[0] % 1e6).padStart(6, '0'); };
@@ -40,6 +43,12 @@ export function hash(str) {
 export const PEER = { url: new URL('../vendor/peerjs.min.js', import.meta.url).href, ice: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] };
 let lib = null;
 function loadPeer() { return lib ||= new Promise((r, j) => { if (typeof RTCPeerConnection === 'undefined') return j(new NetError('unsupported')); if (globalThis.Peer) return r(globalThis.Peer); const s = document.createElement('script'), bad = () => { clearTimeout(t); s.remove(); j(new NetError('lib')); }, t = setTimeout(bad, 20000); s.src = PEER.url; s.onload = () => { clearTimeout(t); globalThis.Peer ? r(globalThis.Peer) : bad(); }; s.onerror = bad; document.head.append(s); }).catch(e => { lib = null; throw e; }); }
+/** 連不通時的代碼，給玩家截圖回報用，不含任何位址：「我的候選-對方的候選[-W]-ICE 狀態」。
+ *  M＝藏起來的內網名稱（.local）、L＝內網位址、S＝對外 IPv4、6＝IPv6、R＝中繼、0＝沒有；W（same）＝兩邊對外位址一樣，多半在同一個網路；狀態 n 還沒開始、c 正在試、d 斷了、f 失敗、k 通了 */
+export function sketch(pc, state) {
+  const read = d => { const ip = new Set(), k = new Set(); for (const [, a, t] of (d?.sdp || '').matchAll(/^a=candidate:\S+ \d+ \S+ \d+ (\S+) \d+ typ (\w+)/gm)) { const six = a.includes(':'); k.add(t === 'relay' ? 'R' : /\.local$/i.test(a) ? 'M' : six ? '6' : t === 'host' ? 'L' : 'S'); if (t === 'srflx' && !six) ip.add(a); } return { ip, k: 'MLS6R'.split('').filter(c => k.has(c)).join('') || '0' }; };
+  const a = read(pc?.localDescription), b = read(pc?.remoteDescription), same = [...a.ip].some(i => b.ip.has(i)); return { diag: `${a.k}-${b.k}${same ? '-W' : ''}-${{ checking: 'c', disconnected: 'd', failed: 'f', connected: 'k', completed: 'k' }[state] || 'n'}`, same };
+}
 /** 包裝 PeerJS 的連線。它的 reliable:false 仍會重送，所以「不可靠」另外開一條通道；那條還沒通時改走可靠通道 */
 function wrapConn(c) {
   let fast = null, dead = false; const early = [], ch = () => c.dataChannel;
@@ -66,8 +75,8 @@ export function peerTransport(o = {}) {
       },
       async connect(addr, ms) {
         const end = Date.now() + ms; while (!main.online) { if (shut || Date.now() > end) throw new NetError('signal'); await wait(100); }
-        const p = main.peer, c = p.connect(addr, { reliable: true, serialization: 'raw' }); if (!c) throw new NetError('signal'); const l = wrapConn(c), why = () => new NetError(c.peerConnection?.remoteDescription ? 'nat' : 'unreachable'); let t, no;   // 對方有回話卻連不通，就是兩邊的網路不能直連
-        try { await Promise.race([l.ready, new Promise((_, j) => { no = e => { if (e.type === 'peer-unavailable' && String(e.message).includes(addr)) j(new NetError('nobody')); }; p.on('error', no); l.onclose = () => j(why()); t = setTimeout(() => j(why()), Math.max(300, end - Date.now())); })]); } catch (e) { l.onclose = null; l.close(); throw e; } finally { clearTimeout(t); p.off('error', no); }
+        const p = main.peer, c = p.connect(addr, { reliable: true, serialization: 'raw' }); if (!c) throw new NetError('signal'); const pc = c.peerConnection; let ice = 'new'; pc?.addEventListener('iceconnectionstatechange', () => { if (pc.iceConnectionState !== 'closed') ice = pc.iceConnectionState; }); const l = wrapConn(c), why = () => new NetError(pc?.remoteDescription ? 'nat' : 'unreachable', null, sketch(pc, ice)); let t, no;   // 對方有回話卻連不通，就是兩邊的網路不能直連
+        try { await Promise.race([l.ready, new Promise((_, j) => { no = e => { if (e.type === 'peer-unavailable' && String(e.message).includes(addr)) setTimeout(() => { if (!pc?.remoteDescription) j(new NetError('nobody')); }, 400); };   /* 已經回話了，就是上一次撥號遲到的通知；等一下再看，因為回話可能剛到、還沒套用完 */ p.on('error', no); l.onclose = () => j(why()); t = setTimeout(() => j(why()), Math.max(300, end - Date.now())); })]); } catch (e) { l.onclose = null; l.close(); throw e; } finally { clearTimeout(t); p.off('error', no); }
         l.onclose = null; return l;
       } };
     /** 在媒合服務登記一個 id，斷線自動重登。舊登記還沒清掉時伺服器不會回 OPEN，所以 4 秒沒消息就斷開再來；也可能只是網路慢，所以每次多等 2 秒 */

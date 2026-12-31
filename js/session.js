@@ -8,7 +8,7 @@
 import { VERSION, ARENA, GAME, HUMAN, NIAN, NET, BOT, AUTO, MATCH, suggestNian } from './config.js';
 import { Sim, DT, pack, unpack, packInput, unpackInput, pose, advance, early, reach, aimed, launch, scaleOf, bigOf, warnsOf, seenBy, cdMax, speedOf, walk, isFree, rateOf, slide, rush, coast, wrap } from './sim.js';
 import { botThink } from './bot.js';
-import { NetError, WHY, Bucket, Timeline, peerTransport, offlineTransport, wait, hex, newCode, okCode, okAddr, parse, b64, unb64, hash } from './net.js';
+import { NetError, WHY, natWhy, Bucket, Timeline, peerTransport, offlineTransport, wait, hex, newCode, okCode, okAddr, parse, b64, unb64, hash } from './net.js';
 import { Matching, tidy } from './match.js';
 export { WHY, okCode } from './net.js';
 
@@ -31,6 +31,8 @@ export const loadName = () => { try { return cleanName(local('localStorage').get
 export const saveName = v => { const n = cleanName(v); try { if (n) local('localStorage').setItem('sheepName', n); else if (blankName(v)) local('localStorage').removeItem('sheepName'); } catch { } return n; };
 /** 網址裡的房號（掃 QR Code 進來）；沒有就回傳 null */
 export const codeFromUrl = (search = location.search) => { const c = new URLSearchParams(search).get('room'); return okCode(c) ? c : null; };
+/** 這個分頁剛才是不是這間房的房主（自己按離開的不算） */
+export const myRoom = code => { try { const v = JSON.parse(local('sessionStorage').getItem('sheepSeat')); return !!code && v?.code === code && typeof v.sid === 'string'; } catch { return false; } };
 /** 上次選的造型；沒選過是 null */
 export const loadSkin = () => { try { const v = local('localStorage').getItem('sheepSkin'), n = v === null ? null : +v; return okSkin(n) ? n : null; } catch { return null; } };
 export const saveSkin = v => { try { okSkin(v) ? local('localStorage').setItem('sheepSkin', v) : local('localStorage').removeItem('sheepSkin'); } catch { } };
@@ -45,7 +47,7 @@ export class Session {
     Object.assign(this, { name: match ? null : cleanName(name), mt: !!match, skin: okSkin(skin) ? skin : null, secret: secret || hex(16), slotPrefix, skip: new Map(), since: 0, offline: !!offline, tr: offline ? offlineTransport() : transport || null, bots0: bots, store: store === undefined ? local('sessionStorage') : store, ver: String(version), ev: {}, asleep: false, perf: { ms: 16.7, n: 0 } });
     this.reset();
   }
-  reset() { Object.assign(this, { st: 'idle', me: null, R: null, V: null, node: null, sid: null, epoch: 0, seats: new Map(), waiters: new Set(), fresh: 0, sim: null, prev: null, acc: 0, tl: new Timeline(), snap: null, evq: [], ended: new Map(), wire: null, heard: 0, hold: null, M: null, ui: null, alias: null, seq: 0, in: { mx: 0, mz: 0, yaw: 0 }, pred: null, fore: null, leapt: {}, mine: [], shove: null, shoveAt: undefined, hist: [], want: new Map(), mems: new Map(), last: Date.now(), t: {}, gen: (this.gen || 0) + 1, dirty: false, phase0: null, round0: 0, probes: [], goAt: 0, due: 0, tending: false, tendN: 0, deaf: false, far: false }); }
+  reset() { Object.assign(this, { st: 'idle', me: null, R: null, V: null, node: null, sid: null, epoch: 0, seats: new Map(), waiters: new Set(), fresh: 0, sim: null, prev: null, acc: 0, tl: new Timeline(), snap: null, evq: [], ended: new Map(), wire: null, heard: 0, hold: null, M: null, ui: null, alias: null, seq: 0, in: { mx: 0, mz: 0, yaw: 0 }, pred: null, fore: null, leapt: {}, mine: [], shove: null, shoveAt: undefined, hist: [], want: new Map(), mems: new Map(), last: Date.now(), t: {}, gen: (this.gen || 0) + 1, dirty: false, phase0: null, round0: 0, probes: [], goAt: 0, due: 0, tending: false, tendN: 0, deaf: false, far: null }); }
 
   /* ---------- 對外 ---------- */
   on(t, f) { (this.ev[t] ||= []).push(f); return this; }
@@ -53,8 +55,8 @@ export class Session {
   emit(t, ...a) { for (const f of this.ev[t] || []) try { f(...a); } catch (e) { console.error(e); } }
   get isHost() { return this.st === 'host'; }
   get code() { return this.R && !this.offline && !this.mt ? this.R.code : null; }
-  /** 給 QR Code 用的網址 */
-  get link() { return this.R && !this.offline && !this.mt ? linkFor(this.R.code) : null; }
+  /** 給 QR Code 和複製連結用的網址。openExternalBrowser＝在 LINE 裡點開時改用手機的瀏覽器（LINE 官方參數），其他地方沒有作用 */
+  get link() { return this.R && !this.offline && !this.mt ? linkFor(this.R.code) + '&openExternalBrowser=1' : null; }
   get room() { return this.V; }
   get paused() { return !!this.ui; }
   fail(code) { this.emit('error', { code, msg: WHY[code] || code }); return false; }
@@ -67,24 +69,26 @@ export class Session {
       if (gen !== this.gen) { node.close(); throw new NetError('left'); }
       this.token = hex(16); this.me = 1; this.epoch = 1;
       this.R = this.newRoom(code);
-      this.st = 'host'; this.t.alias = Date.now() + 30000; this.saveSeat(); this.go(); if (this.bots0) this.addBots(this.bots0); this.sync(); return code;
+      this.st = 'host'; this.t.led = Date.now(); this.t.alias = this.t.led + 8000; /* 朋友通常在頭幾分鐘進來，房號那條連線無聲斷掉要早點發現 */ this.saveSeat(); this.go(); if (this.bots0) this.addBots(this.bots0); this.sync(); return code;
     } catch (e) { this.abort(gen); throw e; }
   }
   newRoom(code, more = {}) { const p = this.player(1, this.name, hash(this.token), this.node.addr); this.wear(p, this.skin); return { rev: 0, sid: this.sid, code, epoch: 1, phase: 'lobby', hostId: 1, players: [p], pick: { mode: 'volunteer', ids: [], count: 1, auto: true }, last: [], round: 0, nextId: 2, gone: [], ban: [], result: null, ...more }; }
   /** 加入。找不到、沒回應會自動再試並發 trying 事件；wait 是最久試多久（用連結進來的人房號不會打錯，等久一點）。自己開的房間如果已經沒人了，就用原房號重新開好 */
   async join(code, { patient = false } = {}) {
     if (!okCode(code)) throw new NetError('code'); this.begin(); const gen = this.gen, old = this.readSeat(); this.token = old && old.code === code && /^[0-9a-f]{32}$/.test(old.token) ? old.token : hex(16);
+    let t0 = Date.now(), seen = t0; const awake = setInterval(() => { const t = Date.now(), d = t - seen; seen = t; if (d > 4000 && gen === this.gen) { t0 += d; this.node?.wake(); } }, 500);   // 切去別的 App 時整頁會停住：那段時間不算，回來先重接媒合服務
     try {
-      await this.openNode(gen); let addr = NET.prefix + code, refs = 0, none = 0, nat = 0, r; const t0 = Date.now(), own = this.token === old?.token && /^[0-9a-f]{16}$/.test(old?.sid) ? old.sid : null;
+      await this.openNode(gen); t0 = Date.now(); let addr = NET.prefix + code, refs = 0, none = 0, nat = 0, mute = 0, r; const own = this.token === old?.token && /^[0-9a-f]{16}$/.test(old?.sid) ? old.sid : null;
       for (; ;) {   // 換房主途中、房主切去別的 App 時會暫時連不上，所以多試幾次
-        r = await this.attempt(addr, none ? NET.redial : NET.dial, {}); if (gen !== this.gen) throw new NetError('left'); if (r.k === 'ok') { this.go(); return code; }
+        r = await this.attempt(addr, Math.min(nat ? NET.dialMore : NET.dial, Math.max(1000, NET.tryLong - (Date.now() - t0))), {}); if (gen !== this.gen) throw new NetError('left'); if (r.k === 'ok') { this.go(); return code; }
         if (r.k === 'no' && r.why !== 'nobody') throw new NetError(WHY[r.why] ? r.why : 'unreachable'); if (r.k === 'ref' && r.host && refs++ < 3) { addr = r.host; continue; }
-        if (r.code === 'nobody' || r.k === 'no') none++; else if (r.code === 'nat') nat++; else if (r.code === 'unreachable') nat = 0; addr = NET.prefix + code;
+        if (r.code !== 'unreachable' || r.k !== 'fail') mute = 0; else if (++mute % 2 === 0) this.node.wake();   // 連續沒有任何消息，也可能是我自己的媒合連線斷了卻沒通知：重接再撥
+        if (r.code === 'nobody' || r.k === 'no') { none++; nat = 0; } else { none = 0; nat = r.code === 'nat' ? nat + 1 : 0; } addr = NET.prefix + code;
         if (own && none && r.code === 'nobody') return await this.reopen(code, own, gen);
-        const left = (none && !patient ? NET.try : nat ? NET.dial * 2 : NET.tryLong) - (Date.now() - t0), why = nat ? 'nat' : none ? 'nobody' : r.code === 'signal' ? 'signal' : 'unreachable';   // 媒合服務說沒這個房號，下一次常常不回話，所以記得它說過
-        if (left <= 0 || nat > 1) throw new NetError(why); this.emit('trying', { why, left }); await wait(1300); if (gen !== this.gen) throw new NetError('left');
+        const left = (none && !patient ? NET.try : NET.tryLong) - (Date.now() - t0), why = nat ? 'nat' : none ? 'nobody' : r.code === 'signal' ? 'signal' : 'unreachable';   // 連不通要連續兩次才算；不管怎麼交替，總共最久 1 分鐘；原因用最近一次的
+        if (left <= 1500 || nat > 1) throw new NetError(why === 'nat' ? natWhy(r) : why, null, { diag: r.diag }); this.emit('trying', { why, left }); await wait(1300); if (gen !== this.gen) throw new NetError('left');
       }
-    } catch (e) { this.abort(gen); throw e; }
+    } catch (e) { this.abort(gen); throw e; } finally { clearInterval(awake); }
   }
   /** 房主重新整理，或分頁被手機收掉又回來：房裡沒別人，原房號就沒人接。用同一個房間密碼重新登記，傳出去的連結才不會失效。萬一其實有人接手了，會照一般規則讓給任期較新的房主 */
   async reopen(code, sid, gen) {
@@ -157,13 +161,13 @@ export class Session {
   /** 頁面切到背景、關掉、回來 */
   watch() {
     this.unwatch && this.unwatch(); if (typeof document === 'undefined') return;
-    const vis = () => document.hidden ? this.hide() : this.show(), bye = () => this.pagehide(), back = () => { if (!document.hidden) this.show(); };
-    document.addEventListener('visibilitychange', vis); addEventListener('pagehide', bye); addEventListener('pageshow', back); this.unwatch = () => { document.removeEventListener('visibilitychange', vis); removeEventListener('pagehide', bye); removeEventListener('pageshow', back); this.unwatch = null; };
+    const net = () => { this.t.alias = 0; this.node?.wake(); }, vis = () => document.hidden ? this.hide() : this.show(), bye = () => this.pagehide(), back = () => { if (!document.hidden) this.show(); };
+    document.addEventListener('visibilitychange', vis); addEventListener('pagehide', bye); addEventListener('pageshow', back); addEventListener('online', net); /* 換網路：舊的媒合連線多半已經斷了，但沒有通知 */ this.unwatch = () => { document.removeEventListener('visibilitychange', vis); removeEventListener('pagehide', bye); removeEventListener('pageshow', back); removeEventListener('online', net); this.unwatch = null; };
     this.hidden = document.hidden;
   }
   hide() { this.hidden = true; this.in.mx = this.in.mz = 0; if (this.st === 'guest') this.put(this.wire, { k: 'perf', v: 0 }); const g = this.gen; clearTimeout(this.hideT); this.hideT = setTimeout(() => { if (g === this.gen && this.hidden && this.st === 'host' && this.mates().length) this.stepDown(null, 'hidden'); }, NET.hidden); }
   show() { this.hidden = false; clearTimeout(this.hideT); this.t.perf = this.t.tend = 0; this.run(); }
-  pagehide() { if (this.st === 'host') { if (this.mates().length) this.stepDown(null, 'left'); else if (this.alias) this.alias.close(); } else if (this.st === 'guest') this.put(this.wire, { k: 'away' }); }
+  pagehide() { if (this.st === 'host') { if (this.mates().length) this.stepDown(null, 'left'); else if (this.alias) { if (this.mt) this.unlist(); else { this.alias.close(); this.alias = null; } this.t.alias = this.t.tend = 0; /* 沒有真的關掉、之後又恢復時，才會重新登記 */ } } else if (this.st === 'guest') this.put(this.wire, { k: 'away' }); }
 
   /** 主迴圈（每 16 毫秒；frame() 也會呼叫） */
   run() {
@@ -173,7 +177,8 @@ export class Session {
   }
   /** 計時器停了一陣子（鎖屏、切走）。房主停太久就不能再當房主；訪客先聽聽看房主還在不在 */
   woke(gap) {
-    const t = Date.now(); this.node.wake(); if (this.st === 'host') { if (gap > NET.quiet - 200 && this.mates().length) return this.stepDown(null, 'hidden'); for (const s of this.seats.values()) s.heard = t; if (this.hold) this.hold.until += gap; }
+    const t = Date.now(), n = this.node; if (this.st === 'host' && this.alias?.online && !this.mates().length) n.self(this.aliasId(), 1500).then(v => { if (v !== 'me' && this.node === n) n.wake(); }); else n.wake();   // 還在等人的房主先確認媒合還通不通：通的話不斷開重接，朋友正在撥的那一次才不會白費
+    if (this.st === 'host') { if (gap > NET.quiet - 200 && this.mates().length) return this.stepDown(null, 'hidden'); for (const s of this.seats.values()) s.heard = t; if (this.hold) this.hold.until += gap; }
     else if (this.st === 'guest') this.heard = Math.max(this.heard, t - NET.quiet + 1500);
     if (this.ui) { this.ui.t0 += gap; this.ui.until += gap; } if (this.M) this.M.t0 += gap;
   }
@@ -240,8 +245,8 @@ export class Session {
   }
 
   /* ---------- 房主：模擬 ---------- */
-  /** 早按一點點（0.2 秒內）也算 */
-  press(id, i, yaw, to) { if (this.sim && this.sim.skill(id, i, yaw, to)) return true; const a = this.sim && this.sim.actor(id); if (a && a.act !== 'dead' && a.cd[i] <= .2) this.want.set(id, { i, yaw, to, n: 6 }); return false; }
+  /** 早按一點點（0.2 秒內）也算；衝刺、丟鞭炮的途中按別招，做完那個動作就接著放 */
+  press(id, i, yaw, to) { if (this.sim && this.sim.skill(id, i, yaw, to)) return true; const a = this.sim && this.sim.actor(id); const T = a && a.role === 'human' && ['dash', 'throw'].indexOf(a.act) !== i && { dash: HUMAN.dash.time, throw: HUMAN.throw.time }[a.act]; if (a && a.act !== 'dead' && a.cd[i] <= .2) this.want.set(id, { i, yaw, to, n: Math.max(6, T ? Math.ceil((T - a.actT) / DT) + 2 : 0) }); return false; }
   pump(gap) {
     const S = this.sim, R = this.R; if (!S || this.hold || (this.offline && this.hidden)) return; this.acc += Math.min(gap / 1000, .25); let n = 0, k = 0;
     while (this.acc >= DT) {
@@ -287,9 +292,13 @@ export class Session {
 
   /** 房主：讓一個人入座（新人、斷線回來、換房主後過來） */
   admit(l, m) {
-    const R = this.R, h = hash(m.t), no = why => { this.put(l, { k: 'no', why }); setTimeout(() => l.close(), 1500); }; if (R.ban.includes(h)) return no('kicked'); if ((m.sid && m.sid !== this.sid) || !!m.mt !== this.mt) return no('nobody');
+    const R = this.R, own = hash(m.t), mine = own === this.p(this.me)?.h, tk = mine || m.copy ? hex(16) : null, h = tk ? hash(tk) : own, no = why => { this.put(l, { k: 'no', why }); setTimeout(() => l.close(), 1500); }; if (R.ban.includes(h)) return no('kicked'); if ((m.sid && m.sid !== this.sid) || !!m.mt !== this.mt) return no('nobody');
     if (m.lost && m.sid === this.sid && Number.isInteger(m.e) && m.e >= this.epoch && m.e < this.epoch + 50 && m.old !== this.me) this.epoch = m.e + 1;
-    let p = R.players.find(q => q.h === h);
+    let p = R.players.find(q => q.h === h); const was = p && this.seats.get(p.id);
+    if (was && !this.mt && !m.sid && !m.asked && p.a !== m.a) {   // 位子上的人沒說要走：是分頁被收掉重開，還是複製分頁、舊的還開著？問一聲，還會回話就給新來的另一個位子，不然兩個分頁會一直互搶
+      m.asked = true; const g = this.gen, t = Date.now(); let gone = false; l.onclose = () => { gone = true; }; this.put(l, { k: 'wait' }); this.put(was.link, { k: 'p', t }); setTimeout(() => this.put(was.link, { k: 'p', t }), 700);
+      setTimeout(() => { if (gone) return; if (g !== this.gen || this.st !== 'host' || this.asleep) return l.close(); m.copy = this.seats.get(p.id) === was && was.heard >= t + 700; this.admit(l, m); }, 1500); return;
+    }
     if (!p) {
       if (this.mt && R.phase !== 'lobby' && !R.gone.some(q => q.h === h)) return no('mbusy'); if (this.mt && R.players.length >= MATCH.need) return no('mfull');
       if (R.players.filter(q => !q.bot).length >= GAME.maxPlayers) return no('full'); if (!PLAYING.includes(R.phase)) this.trim(GAME.maxPlayers - 1); else if (R.players.length >= GAME.maxPlayers && this.spare()?.role === 'spectator') this.drop(this.spare().id, false);   // 滿了就請一個 NPC 讓位；局中先旁觀，換局時再整理
@@ -298,7 +307,7 @@ export class Session {
     const o = this.seats.get(p.id); if (o) this.shut(o); const G = NET.guest, s = { id: p.id, link: l, heard: Date.now(), msgs: new Bucket(G.rate, G.burst), casts: new Bucket(G.castRate, G.castBurst), strikes: 0, flood: 0, seq: -1 };
     p.on = true; p.wait = p.left = false; p.a = m.a; if (num(m.sc, 0, 200)) p.score = Math.round(m.sc); R.rev++; R.epoch = this.epoch; R.hostId = this.me;
     l.onmessage = d => { if (s.link === l && !this.asleep) this.take(s, d); }; l.onclose = () => { if (this.seats.get(s.id) === s) this.lose(s, true); };
-    this.put(l, { k: 'ok', id: p.id, sid: this.sid, e: this.epoch, r: R, hold: this.hold ? Math.max(1, this.hold.until - Date.now()) : 0, snap: this.sim && R.phase !== 'lobby' ? b64(pack(this.sim.s)) : null }); this.seats.set(p.id, s); this.sync();
+    this.put(l, { k: 'ok', tk: tk || undefined, id: p.id, sid: this.sid, e: this.epoch, r: R, hold: this.hold ? Math.max(1, this.hold.until - Date.now()) : 0, snap: this.sim && R.phase !== 'lobby' ? b64(pack(this.sim.s)) : null }); this.seats.set(p.id, s); this.sync();
   }
   /** 房主：訪客的一則訊息。格式不對記一次警告，太多或狂送就請出去 */
   take(s, d) {
@@ -337,7 +346,7 @@ export class Session {
   /* ---------- 訪客 ---------- */
   /** 連到一個位址並報到。成功就入座；回傳 {k:'ok'|'ref'|'no'|'fail'|'stop'} */
   async attempt(addr, ms, { M = null, lost = false } = {}) {
-    const g = this.gen, dead = () => g !== this.gen || (M && (M.done || this.M !== M)); let l; try { l = await this.node.connect(addr, ms); } catch (e) { return { k: dead() ? 'stop' : 'fail', code: e.code }; } if (dead()) { l.close(); return { k: 'stop' }; }
+    const g = this.gen, dead = () => g !== this.gen || (M && (M.done || this.M !== M)); let l; try { l = await this.node.connect(addr, ms); } catch (e) { return { k: dead() ? 'stop' : 'fail', code: e.code, diag: e.diag, same: e.same }; } if (dead()) { l.close(); return { k: 'stop' }; }
     const m = await new Promise(r => { let t = setTimeout(() => r(null), Math.min(ms, NET.hello)); l.onclose = () => { clearTimeout(t); r(null); }; l.onmessage = d => { const m = parse(d, 65536); if (!m) return; clearTimeout(t); if (m.k === 'wait') { t = setTimeout(() => r(null), 8000); return; } l.onmessage = d => (l.early ||= []).push(d); r(m); }; this.put(l, { k: 'hi', p: NET.proto, v: this.ver, t: this.token, a: this.node.addr, name: this.mt ? undefined : this.name, mt: this.mt || undefined, sk: this.skin ?? undefined, sid: this.sid || undefined, e: this.epoch, rev: this.R ? this.R.rev : 0, lost, old: M ? M.old : 0, sc: this.score() }); });
     const quit = r => { l.onclose = l.onmessage = null; l.close(); return r; }; if (dead()) return quit({ k: 'stop' }); if (!m) return quit({ k: 'fail', code: 'unreachable' });
     if (m.k === 'ref') return quit({ k: 'ref', host: okAddr(m.host) ? m.host : null, e: m.e, alive: !!m.alive }); if (m.k === 'no') return quit({ k: 'no', why: String(m.why) });
@@ -346,7 +355,7 @@ export class Session {
   }
   seated(l, m) {
     const M = this.M, same = this.R && this.R.hostId === m.r.hostId; if (M) M.done = true; const o = this.wire; if (o && o !== l) { o.onmessage = o.onclose = null; o.close(); }
-    this.wire = l; this.sid = m.sid; this.epoch = m.e; this.me = m.id; this.R = m.r; this.st = 'guest'; this.M = null; this.heard = Date.now(); this.sim = null; this.tl = new Timeline(); this.snap = null; this.pred = this.shove = this.fore = null; this.mine = []; this.shoveAt = undefined; this.evq = []; if (m.snap) this.gotSnap(unb64(m.snap)); this.saveSeat(); this.answer();
+    if (typeof m.tk === 'string' && /^[0-9a-f]{32}$/.test(m.tk) && !this.mt) this.token = m.tk; /* 這是複製出來的分頁，換自己的權杖，之後換房主才不會和原本那個互搶 */ this.wire = l; this.sid = m.sid; this.epoch = m.e; this.me = m.id; this.R = m.r; this.st = 'guest'; this.M = null; this.heard = Date.now(); this.sim = null; this.tl = new Timeline(); this.snap = null; this.pred = this.shove = this.fore = null; this.mine = []; this.shoveAt = undefined; this.evq = []; if (m.snap) this.gotSnap(unb64(m.snap)); this.saveSeat(); this.answer();
     const early = l.early || []; l.onmessage = d => { if (this.wire === l && !this.asleep) this.hear(d); }; l.onclose = () => { if (this.wire === l) { this.wire = null; this.relink(); } };
     if (m.hold > 0) { this.openUi('left'); this.ui.until = Date.now() + Math.min(m.hold, NET.giveUp); this.ui.newHost = m.r.hostId; } else if (this.ui) { if (!same) this.ui.newHost = m.r.hostId; this.closeUi(); }
     this.changed(); for (const d of early) this.hear(d);
@@ -356,7 +365,7 @@ export class Session {
   gotSnap(b) { const s = b && unpack(b); if (!s || s.round !== (this.R.round & 255)) return; const t = clock(); this.tl.push(s, t); if (!this.snap || s.t > this.snap.t) { this.snap = s; this.snapAt = t; this.reckon(s); } }
   hear(d) {
     this.heard = Date.now(); if (typeof d !== 'string') { if (d instanceof ArrayBuffer) this.gotSnap(d); return; } const m = parse(d, 65536); if (!m) return;
-    if (m.k === 'p') this.put(this.wire, { k: 'q', t: m.t }); else if (m.k === 'q') this.rtt = Math.max(0, Date.now() - m.t);
+    if (m.k === 'p') this.put(this.wire, { k: 'q', t: m.t }); else if (m.k === 'q') { this.rtt = Math.max(0, Date.now() - m.t); this.rttTop = Math.max(this.rtt, (this.rttTop || 0) * .9); /* 最近最慢的一次，網路忽快忽慢時用 */ }
     else if (m.k === 'room') { if (!okRoom(m.r, this.mt) || m.r.rev < this.R.rev) return; tidy(m.r, this.mt); const fresh = m.r.round !== this.R.round; this.R = m.r; this.epoch = m.r.epoch; if (fresh) { this.flushEvents(true); this.tl = new Timeline(); this.snap = null; this.pred = this.shove = this.fore = null; this.mine = []; this.shoveAt = undefined; this.hist = []; this.ended.clear(); if (m.snap) this.gotSnap(unb64(m.snap)); } this.changed(); }
     else if (m.k === 'ev') { if (Array.isArray(m.l)) for (const e of m.l.slice(0, 200)) if (e && typeof e.t === 'string') { e.got = clock(); if (e.id === this.me && Array.isArray(e.ids)) e.mute = this.own(e); if (e.id === this.me && e.t === 'knock' && e.cut === 2) this.mine = this.mine.filter(g => g.act !== 'rocket' || g.ids); /* 準備中被打飛 */ this.evq.push(e); } }
     else if (m.k === 'go') { this.tl = new Timeline(); if (this.snap) this.tl.push(this.snap, clock()); if (this.ui) this.closeUi(); }
@@ -456,12 +465,12 @@ export class Session {
   }
   /** 訪客自己丟的炮：按下（沖天炮是準備完）就先在自己畫面上飛，不等房主。準備中被打飛就取消。爆炸要照比較晚的畫面時間播，所以飛慢一點點，讓炮到的時候剛好炸。
    *  own()＝房主回覆了，記下是哪幾顆；mineOf()＝這一顆是不是先畫過的；flyMine()＝每一幀往前飛，並把房主那一份換掉。被彈回來的改畫房主的 */
-  own(e) { const t = clock(), g = this.mine.find(g => !g.ids && g.act === e.t && t - g.at < 1500); if (!g) return false; g.ids = e.ids; g.T = e.at; g.l.length = Math.min(g.l.length, e.ids.length); return true; }
+  own(e) { const t = clock(), g = this.mine.find(g => !g.ids && g.act === e.t && t - g.at < 1500); if (!g) { const o = this.lapse; if (!o || o.act !== e.t || t - o.at > 2500) return false; this.lapse = null; return true; } /* 等太久先收掉的那一顆，回覆還是來了：炮改畫房主的，聲音已經播過 */ g.ids = e.ids; g.T = e.at; g.l.length = Math.min(g.l.length, e.ids.length); return true; }
   mineOf(id) { for (const g of this.mine) { const i = g.ids ? g.ids.indexOf(id) : -1; if (g.l[i]) return g.l[i]; } return null; }
   flyMine(list, actors, dt) {
     const t = clock(), play = this.tl.play, hide = new Set(), L = [], R = HUMAN.rocket; if (this.ui || this.R.phase !== 'play') { this.mine = []; return list; } const me = this.snap.actors.find(a => a.id === this.me);
     this.mine = this.mine.filter(g => {
-      const lie = ['fly', 'down'].includes(me?.act), from = g.at + g.warn; if (!g.ids && (t - from > 1200 || (lie && (t < from || t - from > (this.rtt ?? 80) + 150)))) return false;   // 房主沒有收（例如那時候已經被打飛）
+      const lie = ['fly', 'down'].includes(me?.act), from = g.at + g.warn; if (!g.ids && (t - from > Math.min(1200, Math.max(500, (this.rttTop ?? 80) * 1.5 + 350)) || (lie && (t < from || t - from > (this.rtt ?? 80) + 150)))) { if (t >= from) this.lapse = g; return false; }   // 房主沒有收（例如那時候已經被打飛）
       if (t < from && !g.ids) return true; if (g.warn && !g.fired) { g.fired = true; const q = g.l[0].q; this.emit('event', { t: 'rocket', x: q.x, y: 0, z: q.z, id: this.me, by: this.me, yaw: q.yaw }); }   // 準備完：射出、出聲
       g.l.forEach((o, i) => {
         const id = g.ids?.[i], q = o.q; if (o.done) return; const e = id && this.evq.find(e => e.id === id && (e.t === 'boom' || e.t === 'reflect')), now = id && list.find(q => q.id === id), real = id && this.snap.shots.find(q => q.id === id && !q.reflected);
@@ -479,7 +488,9 @@ export class Session {
   }
   /** 訪客按頂、衝撞、丟鞭炮、沖天炮：房主的回覆要等一下才到，自己的畫面先做動作、先出聲、先衝出去、炮先飛出去。有沒有打到還是等房主 */
   leap(i, yaw, to) {
-    const a = this.snap?.actors.find(a => a.id === this.me), F = this.fore, t = clock(); if (!a || !this.pred) return; const act = LEAP[a.role][i]; if (!act) return; if (F && t < F.at + F.ms) { if (F.at + F.ms - t <= 200) F.next = [i, yaw, to]; return; }
+    const a = this.snap?.actors.find(a => a.id === this.me), F = this.fore, t = clock(); if (!a || !this.pred) return; const act = LEAP[a.role][i]; if (!act) { if (F) delete F.next; if (a.role === 'human' && a.cd[0] - (t - this.snapAt) / 1000 <= .2) this.dashT = Math.max(t, F ? F.at + F.ms : 0) + HUMAN.dash.time * 1000; return; }
+    if (a.role === 'human' && t < (this.dashT || 0)) { if (F) delete F.next; return; }   // 衝刺中按的炮要等衝完才放，房主放了再畫，不然會先畫出一顆不會爆炸的
+    if (F && t < F.at + F.ms) { if (F.at + F.ms - t <= 200 || (F.act === 'throw' && act !== 'throw')) { if (a.cd[i] - (t - this.snapAt) / 1000 <= .2 || this.snap.rage > 0) { F.next = [i, yaw, to]; F.asked = t; } /* 和房主的 press() 同樣條件：冷卻還太久，房主不會記住 */ else delete F.next; } return; }
     if (!(a.act === 'idle' || a.act === 'run' || (F && LEAPS.includes(a.act))) || (a.cd[i] - (t - this.snapAt) / 1000 > .02 && !(this.snap.rage > 0))) return; const C = NIAN.charge, q = rateOf({ act, buff: a.buff });
     if (a.role === 'human') {
       const P = { id: a.id, buff: a.buff, x: this.pred.x, z: this.pred.z, yaw: a.yaw }, m = aimed(P, this.snap.actors, i, yaw, to); if (!m) return; P.yaw = m.yaw; this.mineN = (this.mineN || 0) % 9000 + 10;
@@ -490,7 +501,7 @@ export class Session {
   }
   /** 先做的動作現在怎樣：房主說我在做別的（暈眩、倒下、別的技能）就放棄；做完就先走，房主那邊也差不多同時做完 */
   leaping(a) {
-    let F = this.fore; if (!F) return null; const t = clock(); if (!['idle', 'run', ...LEAPS].includes(a.act) || t > F.at + F.ms + 500) return this.fore = null; const mine = a.act === F.act || (F.act === 'charge' && a.act === 'charge_end') || (F.act === 'rocket_warn' && a.act === 'rocket'); if (mine) F.seen = true; if (t < F.at + F.ms) return F;
+    let F = this.fore; if (!F) return null; const t = clock(); if (!['idle', 'run', ...LEAPS].includes(a.act) || t > F.at + F.ms + 500) return this.fore = null; const mine = a.act === F.act || (F.act === 'charge' && a.act === 'charge_end') || (F.act === 'rocket_warn' && a.act === 'rocket'); if (mine) F.seen = true; if (F.next && a.cd[F.next[0]] > 0 && a.cd[F.next[0]] + (this.snapAt - F.asked) / 1000 > .2) delete F.next; /* 按的時候冷卻其實還久，只是還沒傳到 */ if (t < F.at + F.ms) return F;
     if (F.next !== undefined) { const y = F.next; delete F.next; this.leap(...y); return this.fore; } if (F.seen && !mine) return this.fore = null; return F;
   }
   /** 訪客的自己：可以走的時候先在本機走，被打或用技能時跟著房主最新的位置滑過去 */

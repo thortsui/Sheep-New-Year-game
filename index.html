@@ -9,6 +9,35 @@
 <link rel="icon" type="image/png" sizes="64x64" href="icons/icon-64.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
+<!-- 一次把程式檔都要下來，不用一層一層等；改了 import 就跑 node tests/preload.mjs 檢查 -->
+<link rel="modulepreload" href="js/config.js">
+<link rel="modulepreload" href="js/sim.js">
+<link rel="modulepreload" href="js/session.js">
+<link rel="modulepreload" href="js/bot.js">
+<link rel="modulepreload" href="js/net.js">
+<link rel="modulepreload" href="js/match.js">
+<link rel="modulepreload" href="js/skins.js">
+<link rel="modulepreload" href="vendor/three/three.module.min.js">
+<link rel="modulepreload" href="vendor/three/three.core.min.js">
+<link rel="modulepreload" href="js/view_actors.js">
+<link rel="modulepreload" href="vendor/three/addons/utils/SkeletonUtils.js">
+<link rel="modulepreload" href="js/view_assets.js">
+<link rel="modulepreload" href="vendor/three/addons/loaders/GLTFLoader.js">
+<link rel="modulepreload" href="vendor/three/addons/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" href="vendor/three/addons/loaders/DRACOLoader.js">
+<link rel="modulepreload" href="js/fx.js">
+<link rel="modulepreload" href="js/gift.js">
+<link rel="modulepreload" href="js/couplet.js">
+<link rel="modulepreload" href="js/map.js">
+<link rel="modulepreload" href="js/view.js">
+<link rel="modulepreload" href="js/sky_fire.js">
+<link rel="modulepreload" href="js/hud.js">
+<link rel="modulepreload" href="js/input.js">
+<link rel="modulepreload" href="js/device.js">
+<link rel="modulepreload" href="js/ui.js">
+<link rel="modulepreload" href="js/qr.js">
+<link rel="modulepreload" href="js/guide.js">
+<link rel="modulepreload" href="js/sound.js">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -74,6 +103,18 @@
 <div id="shield" hidden></div>
 <div id="toast" role="status"></div>
 <noscript>請開啟 JavaScript 才能遊玩。</noscript>
-<script type="module" src="js/main.js"></script>
+<script>
+/* 剛發新版時，瀏覽器存的程式檔可能有新有舊，缺東西就整頁空白，main.js 也沒機會說明。這裡把程式檔重抓一次再重新載入，只試一次 */
+(() => {
+  let up = false; const st = v => { try { return v === undefined ? sessionStorage.getItem('sheepBoot') : v ? sessionStorage.setItem('sheepBoot', v) : sessionStorage.removeItem('sheepBoot'); } catch { return 'x'; } };
+  window.sheepUp = () => { up = true; st(''); };
+  addEventListener('error', async e => {
+    if (up || !(e.target?.id === 'main' || e.error instanceof SyntaxError)) return; up = true;
+    if (!st() && st('1') !== 'x') { await Promise.race([Promise.all([location.pathname, 'js/main.js', ...performance.getEntriesByType('resource').map(r => r.name).filter(u => u.startsWith(location.origin) && /\.(js|css)$/.test(u))].map(u => fetch(u, { cache: 'reload' }).catch(() => { }))), new Promise(r => setTimeout(r, 15000))]); return location.reload(); }
+    st(''); const d = document.createElement('div'), c = document.createElement('div'); d.className = 'veil'; c.className = 'card'; c.textContent = '遊戲檔案沒有載入完整。請關掉這個分頁，過幾分鐘再打開。'; d.append(c); document.body.append(d);
+  }, true);
+})();
+</script>
+<script type="module" id="main" src="js/main.js"></script>
 </body>
 </html>

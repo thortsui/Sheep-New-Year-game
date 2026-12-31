@@ -8,9 +8,10 @@ const BASE = new URL('../', import.meta.url).href;
 export const url = p => BASE + p;
 /** 四種人物；session 給的 skin 是 0～3 的編號，也接受檔名 */
 export const SKINS = ['hero_class_rocket_1', 'people_villager_firework', 'hero_class_lion_2', 'newyear_tw_beehiveman'];
-const LITE = [...SKINS, 'nian_sheep', 'wool_ball', 'cracker', 'cracker_string', 'firework_box', 'rocket', 'fx_fw_heart', 'fx_fw_palm', 'fx_fw_peony', 'fx_fw_ring', 'fx_fw_willow', 'fx_fw_burst'];
-const MAP = ['he_wall', 'he_door', 'he_win_glaze', 'he_screen', 'he_post', 'couplets', 'lantern_round', 'lantern_palace', 'stone_lion', 'kumquat', 'fu_sign', 'censer', 'bg_guanyin', 'bg_shizi', 'bg_gulou'];
+const LITE = [...SKINS, 'nian_sheep', 'wool_ball', 'cracker', 'cracker_string', 'firework_box', 'fx_fw_heart', 'fx_fw_palm', 'fx_fw_peony', 'fx_fw_ring', 'fx_fw_willow', 'fx_fw_burst'];
+const MAP = ['he_wall', 'he_win_glaze', 'he_screen', 'he_post', 'couplets', 'lantern_round', 'lantern_palace', 'stone_lion', 'kumquat', 'fu_sign', 'censer', 'bg_guanyin', 'bg_shizi', 'bg_gulou'];
 
+/* lite/rocket.glb 和 map/he_door.glb 沒有任何地方用到（沖天炮是 fx.js 用程式做的），所以不載入；檔案留著，重建腳本照舊 */
 const lib = new Map(); export const MAT = {}, TEX = {};
 
 function materials() {
@@ -24,9 +25,11 @@ function materials() {
 }
 /** 烤光用：材質本身的顏色乘上底圖的平均色（遠看看不出底圖的紋路） */
 export function flat(m) {
-  const c = m.color.clone().multiplyScalar(1 - (m.metalness || 0)); if (!m.map) return c; const k = document.createElement('canvas'), N = k.width = k.height = 32, x = k.getContext('2d'); x.drawImage(m.map.image, 0, 0, N, N); const d = x.getImageData(0, 0, N, N).data, s = [0, 0, 0];
-  for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) s[j] += s2l(d[i + j] / 255) / (N * N); return c.multiply(new T.Color(...s));
+  const c = m.color.clone().multiplyScalar(1 - (m.metalness || 0)); if (!m.map) return c; const old = flats.get(m.map); if (old) return c.multiply(old);   // 同一張底圖只讀一次：從畫布讀回像素很慢，烤遠景時每塊幾何都會問一次
+  const k = document.createElement('canvas'), N = k.width = k.height = 32, x = k.getContext('2d'); x.drawImage(m.map.image, 0, 0, N, N); const d = x.getImageData(0, 0, N, N).data, s = [0, 0, 0];
+  for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) s[j] += s2l(d[i + j] / 255) / (N * N); const avg = new T.Color(...s); flats.set(m.map, avg); return c.multiply(avg);
 }
+const flats = new WeakMap();
 /** 低畫質時拿掉法線貼圖 */
 export function setDetail(on) { for (const m of [...Object.values(MAT), ...faceMats]) if (m.nmap) { const v = on ? m.nmap : null; if (m.normalMap !== v) { m.normalMap = v; m.needsUpdate = true; } } }
 const faceMats = [];
@@ -61,7 +64,7 @@ function recolor(name, geos) {
   }
 }
 
-const F32 = (a, n) => { const o = new Float32Array(a.count * n); for (let i = 0; i < a.count; i++) for (let k = 0; k < n; k++) o[i * n + k] = a.getComponent(i, k); return new T.BufferAttribute(o, n); };
+const F32 = (a, n) => { if (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute && a.itemSize === n && a.array.length === a.count * n) return new T.BufferAttribute(new Float32Array(a.array), n);   /* 本來就是同樣排列的 32 位元浮點數：整塊複製，數值一模一樣 */ const o = new Float32Array(a.count * n); for (let i = 0; i < a.count; i++) for (let k = 0; k < n; k++) o[i * n + k] = a.getComponent(i, k); return new T.BufferAttribute(o, n); };
 /** 同材質名稱的幾何合成一塊，屬性型別統一 */
 function collect(gltf) {
   const by = {}; gltf.scene.updateMatrixWorld(true); let bones = null, face = null, skinned = null;
@@ -78,7 +81,7 @@ function collect(gltf) {
   return { geos, scene: gltf.scene, skinned, face };
 }
 export async function loadAll(onProgress = () => { }) {
-  const draco = new DRACOLoader().setDecoderPath(url('vendor/three/draco/')), gl = new GLTFLoader().setDRACOLoader(draco), tl = new T.TextureLoader();
+  const draco = new DRACOLoader().setDecoderPath(url('vendor/three/draco/')).preload() /* 解碼器和模型一起開始下載，不等第一個模型到了才抓 */, gl = new GLTFLoader().setDRACOLoader(draco), tl = new T.TextureLoader();
   const names = [...LITE.map(n => ['assets/models/lite/', n]), ...MAP.map(n => ['assets/models/map/', n])], tn = ['stone', 'stonec', 'wood', 'woodc', 'clay', 'cloth', 'fur', 'knit', 'paper']; let done = 0; const total = names.length + tn.length, tick = () => onProgress(++done / total);
   await Promise.all([
     ...tn.map(async n => { const t = await tl.loadAsync(url('assets/models/lite/tex/' + n + '.webp')); t.wrapS = t.wrapT = T.RepeatWrapping; t.flipY = false; if (/c$/.test(n) && n !== 'c') t.colorSpace = T.SRGBColorSpace; TEX[n] = t; tick(); }),

@@ -31,7 +31,7 @@ export function buildMap() {
   const mtx = (x, y, z, ry = 0, s = 1) => new T.Matrix4().compose(P.set(x, y, z), Q.setFromAxisAngle(up, ry), typeof s === 'number' ? S.set(s, s, s) : S.set(...s));
   let group = 4; // 0～3 四面房屋（鏡頭退到外面時整面隱藏）、4 院內、5 牆外樓閣、6 跨院子的高空燈串（鏡頭升到那麼高時隱藏）
   const add = (mat, g) => (by[(mat === 'paper' || mat === 'cloth' ? 'paint' : mat) + '|' + group] ||= []).push(g);
-  const put = (name, m, tint) => { const L = get(name); for (const k in L.geos) { const g = L.geos[k].clone().applyMatrix4(m); if (tint?.[k]) { const c = g.attributes.color, t = new T.Color(tint[k]); for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * t.r, c.getY(i) * t.g, c.getZ(i) * t.b); } add(k, g); } };
+  const put = (name, m, tint) => { const L = get(name); for (const k in L.geos) { const g = L.geos[k].clone(); g.boundingBox = g.boundingSphere = null; g.applyMatrix4(m);   /* 包圍盒合併後才用得到，先拿掉，applyMatrix4 就不會每放一次重算兩遍 */ if (tint?.[k]) { const c = g.attributes.color, t = new T.Color(tint[k]); for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * t.r, c.getY(i) * t.g, c.getZ(i) * t.b); } add(k, g); } };
   const box = (mat, col, w, h, d, m) => { const g = new T.BoxGeometry(w, h, d), n = g.attributes.position.count, c = new T.Color(col), a = new Float32Array(n * 3), uv = g.attributes.uv, p = g.attributes.position, nn = g.attributes.normal; for (let i = 0; i < n; i++) { a.set([c.r, c.g, c.b], i * 3); const y = Math.abs(nn.getY(i)) > .5; uv.setXY(i, (Math.abs(nn.getX(i)) > .5 ? p.getZ(i) : p.getX(i)) * .5, (y ? p.getZ(i) : p.getY(i)) * .5); } g.setAttribute('color', new T.BufferAttribute(a, 3)); add(mat, g.applyMatrix4(m)); };
 
   const plan = ['he_wall', 'he_win_glaze', 'he_screen', 'he_win_glaze', 'he_wall', 'he_screen', 'he_wall', 'he_screen', 'he_wall', 'he_win_glaze', 'he_screen', 'he_win_glaze', 'he_wall'];
@@ -88,11 +88,14 @@ export function buildMap() {
 
   // 燈籠的暖光直接烤進頂點色，不用點光源
   const LP = lamps.map(m => new T.Vector3().setFromMatrixPosition(m)).filter(p => p.y < 3), v = new T.Vector3(), fars = {};
+  // 每個頂點只看附近的燈籠：燈光只照 3 公尺，所以先把燈籠依位置分格（格子比 3 公尺大一點），每格記下自己和相鄰格的燈籠，順序和 LP 一樣，算出來的顏色和逐一比對全部燈籠完全相同
+  const CELL = 3.05, cells = new Map(), none = [], cell = (x, z) => Math.floor(x / CELL) * 4096 + Math.floor(z / CELL), near = (x, z) => cells.get(cell(x, z)) || none;
+  LP.forEach(L => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const key = cell(L.x + i * CELL, L.z + j * CELL), l = cells.get(key); if (l) l.push(L); else cells.set(key, [L]); } });
   root.userData.sides = [[], [], [], []]; root.userData.high = [];
   for (const key in by) {
     const [k, grp] = key.split('|'), g = mergeGeometries(by[key]); by[key].forEach(x => x.dispose()); const p = g.attributes.position, c = g.attributes.color;
     if (grp === '5') for (let i = 0; i < p.count; i++) c.setXYZ(i, c.getX(i) * 1.15, c.getY(i) * 1.1, c.getZ(i) * 1.1);
-    else if (k !== 'glow' && k !== 'lamp' && grp !== '6') for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); let e = 0; for (const L of LP) { const d = (v.x - L.x) ** 2 + (v.z - L.z) ** 2 + (v.y - L.y - .4) ** 2; if (d < 9) e += 1 / (1 + d * 1.6); } e = Math.min(1.5, e * 1.25); const ao = .62 + .38 * Math.min(1, v.y / .9 + .25); c.setXYZ(i, c.getX(i) * ao * (1 + e * GLOW.r), c.getY(i) * ao * (1 + e * GLOW.g), c.getZ(i) * ao * (1 + e * GLOW.b)); }
+    else if (k !== 'glow' && k !== 'lamp' && grp !== '6') for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); let e = 0; for (const L of near(v.x, v.z)) { const d = (v.x - L.x) ** 2 + (v.z - L.z) ** 2 + (v.y - L.y - .4) ** 2; if (d < 9) e += 1 / (1 + d * 1.6); } e = Math.min(1.5, e * 1.25); const ao = .62 + .38 * Math.min(1, v.y / .9 + .25); c.setXYZ(i, c.getX(i) * ao * (1 + e * GLOW.r), c.getY(i) * ao * (1 + e * GLOW.g), c.getZ(i) * ao * (1 + e * GLOW.b)); }
     if (grp > 4) { bake(g, MAT[k]); g.deleteAttribute('normal'); g.deleteAttribute('uv'); (fars[grp] ||= []).push(g); continue; }
     const m = new T.Mesh(g, MAT[k]); m.name = 'map_' + key; m.matrixAutoUpdate = false; m.receiveShadow = true; root.add(m); if (grp < 4) root.userData.sides[grp].push(m);
   }

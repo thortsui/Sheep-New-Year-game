@@ -1,7 +1,7 @@
 // 房間與換房主測試：假網路加延遲與掉包，多個情境同時跑，約 1 分鐘。node tests/net.mjs [情境名稱的一部分]
 import assert from 'node:assert/strict';
-import { createSession } from '../js/session.js';
-import { FakeNet, wait, hash } from '../js/net.js';
+import { createSession, codeFromUrl } from '../js/session.js';
+import { FakeNet, NetError, WHY, wait, hash } from '../js/net.js';
 import { NET } from '../js/config.js';
 const SEED = +(process.env.SEED || 5), cases = [], test = (t, f) => cases.push([t, f]), t0 = Date.now(), all = new Set();
 /** 一間房：names 個真人，第一個是房主。分數依序遞減，所以第二個人是預期的下一任 */
@@ -137,6 +137,57 @@ test('自動名字：局中換房主、斷線重連、超過 10 秒回來都不�
   await closeTab(h); await settled(L); assert.ok(a.isHost); for (const p of L) assert.deepEqual(ids.map(i => nm(p, i)), want); const id = c.me, x = await add(''); assert.equal(nm(a, x.me), '玩家1', '離開的人空出來的號碼');
   kill(c); await until(() => !a.room.players.find(p => p.id === id)?.on, 6000, '斷線'); const back = async () => { const tr = net.transport(), s = createSession({ name: '', transport: tr, store: st }); s.fixedScore = 1; s.tr0 = tr; s.log = []; await s.join(code); P.push(s); return s; }, c2 = await back(); assert.equal(c2.me, id); assert.equal(nm(a, id), '羊獸1', '10 秒內回來還是羊獸'); kill(c2); await until(() => !a.room.players.some(p => p.id === id), 16000, '移除'); const c3 = await back(); assert.equal(c3.me, id); assert.equal(nm(a, id), '玩家3', '回來拿回原本的號碼');
   if (a.room.phase === 'play') a.sim.finish('human'); await until(() => a.room.phase === 'result', 3000, '結算'); a.toLobby(); assert.equal(nm(a, d.me), '玩家4'); assert.equal(new Set(list(a)).size, 5); close();
+});
+
+/** 按鍵測試用：房主當年獸、訪客當一般人。go(做什麼, 等幾毫秒) 先把人擺好、炮清掉，回傳訪客每一格看到自己的炮幾顆 */
+const keys = async (o = {}) => { const { P, close } = await room(2, { net: { loss: 0, ...o } }), [h, g] = P; h.setPick({ mode: 'manual', ids: [h.me] }); assert.equal(h.start(), true); await until(() => P.every(p => p.room.phase === 'play'), 6000, '開始'); const S = h.sim, n = S.actor(h.me), a = S.actor(g.me); S.dropGift = () => { };
+  const tick = async ms => { const L = [], t = performance.now(); do { h.frame(); L.push([performance.now() - t, g.frame().shots.filter(q => q.owner === g.me).length]); await wait(8); } while (performance.now() - t < ms); return L; };
+  return { h, g, S, n, a, close, tick, go: async (f, ms = 1500, rage = 0) => { S.s.gifts = []; S.s.shots = []; S.s.left = 50; S.s.rage = rage; Object.assign(n, { x: -11, z: -11, hp: 99, hpMax: 99, cd: [9, 9, 9], act: 'idle' }); Object.assign(a, { x: 5, z: 6, y: 0, vx: 0, vz: 0, act: 'idle', actT: 0, inv: 0, cd: [0, 0, 0] }); await tick(700); g.evs.length = h.evs.length = 0; await f(); return tick(ms); } }; };
+const heard = (s, t) => s.evs.filter(e => e.t === t).length;
+test('衝刺中按炮：衝完就放，訪客不會先畫出沒有爆炸的假炮', async () => {
+  for (const delay of [20, 80]) { const K = await keys({ delay, jitter: 20 }); for (const gap of [0, 40, 100]) for (const i of [1, 2]) { await K.go(async () => { K.g.skill(0, 0); if (gap) await K.tick(gap); K.g.skill(i, 0); }, 2200); const n = ['throw', 'rocket'][i - 1], w = `延遲 ${delay}，衝刺後 ${gap} 毫秒按 ${n}`; assert.deepEqual([K.h, K.g].map(s => [heard(s, n), heard(s, 'boom')]), [[1, 1], [1, 1]], w); } K.close(); }
+});
+test('房主沒收的炮：訪客先畫的那一顆很快就收掉', async () => {
+  const K = await keys({ delay: 40, jitter: 0 }), L = await K.go(async () => { K.a.cd = [9, 9, 9]; K.g.skill(1, 0, { x: 5, z: 0 }); }), s = L.filter(q => q[1]).at(-1)?.[0] ?? 0; assert.equal(heard(K.h, 'throw'), 0); assert.ok(s < 700, '假炮留到 ' + s); K.close();
+});
+test('丟完鞭炮馬上按別招：收招完就放；狂暴時連點同一招不會多放', async () => {
+  const K = await keys({ delay: 30, jitter: 10 }); for (const gap of [40, 120, 190]) for (const i of [2, 0]) { await K.go(async () => { K.g.skill(1, 0, { x: 5, z: 0 }); await K.tick(gap); K.g.skill(i, 0); }, 1200); const n = i ? 'rocket' : 'dash'; assert.equal(heard(K.h, n), 1, `丟完 ${gap} 毫秒按 ${n}`); }
+  await K.go(async () => { K.g.skill(1, 0, { x: 5, z: 0 }); await K.tick(60); K.g.skill(1, 0, { x: 5, z: 0 }); }, 1500, 5); assert.equal(heard(K.h, 'throw'), 1, '狂暴時連點'); K.close();
+});
+test('丟完鞭炮按沖天炮，冷卻剛好快到：房主沒收就不畫、不出聲', async () => {
+  const K = await keys({ delay: 30, jitter: 10 }); for (const lead of [100, 40]) for (const cd of [.26, .3, .32, .34, .38]) { await K.go(async () => { K.g.skill(1, 0, { x: 5, z: 0 }); await K.tick(20); K.a.cd[2] = cd + lead / 1000; await K.tick(lead); /* 40：冷卻還沒傳到訪客 */ K.g.skill(2, 0); }, 1800); const a = heard(K.h, 'rocket'), b = heard(K.g, 'rocket'); assert.equal(b, a, `冷卻約 ${cd}：房主 ${a}、訪客 ${b}`); } K.close();
+});
+test('網路忽快忽慢，房主的回覆晚到：出手聲只播一次', async () => {
+  const K = await keys({ delay: 20, jitter: 0 }), take = K.g.wire.onmessage; for (const hit of [false, true]) for (const i of [1, 2]) { await K.go(async () => { K.g.wire.onmessage = d => typeof d === 'string' && d.includes('"k":"ev"') ? setTimeout(() => take(d), 700) : take(d); K.g.skill(i, 0, i === 1 ? { x: 5, z: 0 } : null); if (hit) { await K.tick(i === 1 ? 120 : 420); K.S.knock(K.a, K.n, 0, 'butt'); /* 出手後馬上被打飛，快照比回覆先到 */ } }, 2300); assert.equal(heard(K.g, ['throw', 'rocket'][i - 1]), 1, `第 ${i} 招${hit ? '，出手後被打飛' : ''}`); K.g.wire.onmessage = take; } K.close();
+});
+/** 同一份 sessionStorage，複製分頁用 */
+const tabStore = old => { const c = new Map(old?.c); return { c, getItem: k => c.get(k) ?? null, setItem: (k, v) => c.set(k, String(v)), removeItem: k => c.delete(k) }; };
+const seatsIn = P => { let n = 0; for (const p of P) { const a = p.admit; p.admit = function (...x) { n++; return a.apply(p, x); }; } return () => n; };
+test('房主複製分頁後換房主：兩個分頁各坐各的，不會互搶', async () => {
+  const { P, add, close } = await room(0), st = tabStore(), h = await add('房主', 100, st), g = await add('朋友', 150), d = await add('房主', 50, tabStore(st)); assert.equal(h.room.players.length, 3); const n = seatsIn(P); h.hide(); await wait(4000); h.show(); await wait(9000); assert.equal(hosts(P).length, 1); assert.equal(new Set(P.map(p => p.me)).size, 3); assert.ok(P.every(p => p.room.players.filter(q => q.on).length === 3)); assert.ok(n() <= 6, '入座 ' + n() + ' 次'); assert.ok(g); assert.ok(d); close();
+});
+test('訪客複製分頁：變成另一個人；一般重新整理、沒通知就重開，還是原本那個人', async () => {
+  const { P, add, close } = await room(1), h = P[0], st = tabStore(), g = await add('小明', 90, st), n = seatsIn([h]), c = await add('小明', 80, tabStore(st)); await wait(3000); assert.equal(h.room.players.length, 3); assert.notEqual(c.me, g.me); assert.ok(n() <= 2, '入座 ' + n() + ' 次');
+  const id = c.me, s2 = tabStore(c.store); c.pagehide(); c.asleep = true; const r = await add('小明', 80, s2); assert.equal(r.me, id, '重新整理'); await wait(200); r.asleep = true; const s3 = tabStore(r.store), q = await add('小明', 80, s3); assert.equal(q.me, id, '沒通知就重開'); assert.equal(h.room.players.length, 3); close();
+});
+/** 照劇本決定每次撥號的結果，劇本用完就正常連線。S＝[原因, 花多久]，n＝撥了幾次 */
+const dialed = async (S, patient, more) => { const { net, P, close } = await room(1), T = net.transport(), open = T.open, code = P[0].code; let n = 0; T.open = async () => { const N = await open(), c = N.connect; N.connect = async (id, ms) => { const q = S[n++]; if (!q) return c(id, ms); await wait(Math.min(q[1], ms)); throw new NetError(q[0], null, more); }; return N; }; const g = createSession({ name: '客', transport: T, store: null }); let why = 'ok', e; const t0 = Date.now(); try { await g.join(code, { patient }); } catch (x) { why = x.code; e = x; } const ms = Date.now() - t0; g.leave(); close(); return { why, n, e, ms }; };
+test('加入：等很久之後才卡一次，或被說找不到之後房主才回話，都會再試；原因用最後一次的', async () => {
+  const [a, b, c, d] = await Promise.all([dialed([['unreachable', 9000], ['unreachable', 9000], ['nat', 500]], true), dialed([['nobody', 5300], ['unreachable', 9000], ['nat', 500]], false), dialed([['nat', 1000], ...Array(9).fill(['nobody', 5300])], false), dialed(Array(9).fill(['nat', 2000]), true, { same: true, diag: 'MS-MS-W-c' })]);
+  assert.equal(a.why, 'ok', '房主離開 20 秒，回來時只卡一次'); assert.equal(b.why, 'ok', '找不到之後，房主慢慢回來'); assert.equal(c.why, 'nobody', '房主回過話就走了：是找不到，不是網路問題'); assert.deepEqual([d.why, d.n, d.e.diag], ['lan', 2, 'MS-MS-W-c'], '同一個網路連兩次不通就說清楚，並附代碼');
+});
+test('房主的頁面收起來又恢復（沒有重新載入）：房號要登記得回來', async () => {
+  const { P, add, close } = await room(1), h = P[0]; await wait(200); h.pagehide(); await wait(300); h.show(); await wait(2500); const g = await add('客'); assert.equal(g.room.players.length, 2); close();
+});
+test('分享的連結帶 LINE 的外部瀏覽器參數，讀房號不受影響；已經在同一個 Wi-Fi 的人不會再被叫去連同一個 Wi-Fi', async () => {
+  const { P, close } = await room(1); assert.match(P[0].link, /\?room=\d{6}&openExternalBrowser=1$/); assert.equal(codeFromUrl(P[0].link.slice(P[0].link.indexOf('?'))), P[0].code); assert.equal(codeFromUrl('?openExternalBrowser=1&room=123456'), '123456'); for (const k of ['unreachable', 'nat', 'lan', 'block']) assert.ok(WHY[k] && !/連同一個 Wi-Fi/.test(WHY[k]), k); assert.ok(/行動網路/.test(WHY.lan) && /熱點/.test(WHY.lan)); close();
+});
+test('加入：先不通、後來是媒合沒回應，要說最近的原因；交替失敗也不超過 1 分鐘', async () => {
+  const [a, b] = await Promise.all([dialed([['nat', 9000], ...Array(12).fill(['signal', 9000])], true), dialed(Array(20).fill(0).map((_, i) => i % 2 ? ['unreachable', 99999] : ['nat', 99999]), true)]); assert.equal(a.why, 'signal'); assert.ok(a.ms <= 63000, '媒合沒回應 ' + a.ms); assert.ok(b.ms > 40000 && b.ms <= 63000, '交替 ' + b.ms);
+});
+test('房主複製分頁再加入：算另一個人，不會把房主自己的位子頂掉', async () => {
+  const m = new Map(), store = () => { const c = new Map(m); return { getItem: k => c.get(k) ?? null, setItem: (k, v) => { c.set(k, v); m.set(k, v); }, removeItem: k => c.delete(k) }; }, { P, add, close } = await room(0, { names: ['房主'], stores: [store()] }), h = P[0]; await wait(100); const d = await add('房主', 50, store()); await wait(400);
+  assert.notEqual(d.me, h.me); assert.equal(h.R.players.length, 2); assert.equal(h.p(h.me).a, h.node.addr); close();
 });
 
 const pick = process.argv[2], todo = cases.filter(c => !pick || c[0].includes(pick)); let bad = 0;

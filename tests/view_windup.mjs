@@ -1,4 +1,4 @@
-// 丟和射的連續畫面：鞭炮一按就丟、沖天炮準備完才射，從按下、飛行、爆炸到收招，時間由測試一格一格推，每 50 毫秒截一張，拼成一張長圖。自己丟（房主）、年獸看人丟、訪客看別人丟、訪客自己丟；最後看一般人和年獸走路的腳步。約 4 分鐘。PW=<playwright-core 資料夾> node tests/view_windup.mjs
+// 丟和射的連續畫面：鞭炮一按就丟、沖天炮準備完才射，從按下、飛行、爆炸到收招，時間由測試一格一格推，每 50 毫秒截一張，拼成一張長圖。自己丟（房主）、年獸看人丟、訪客看別人丟、訪客自己丟；最後看一般人和年獸走路的腳步。約 6 分鐘。PW=<playwright-core 資料夾> node tests/view_windup.mjs
 import fs from 'node:fs'; import { open, finish, sizes } from './view_env.mjs'; const fails = [];
 for (const [w, h] of sizes) {
   const { p, tag, file, ms, done } = await open({ w, h }), ok = (v, t, x) => { console.log(tag, v ? '通過' : '失敗', t, x === undefined ? '' : JSON.stringify(x)); if (!v) fails.push(`${tag} ${t} ${JSON.stringify(x ?? '')}`); }, ev = (f, a) => p.evaluate(f, a);
@@ -27,6 +27,18 @@ for (const [w, h] of sizes) {
     // 走路：腳往後踩一步的距離，要和身體這段時間前進的距離差不多，才不會滑步或原地踏步
     await start('human', 1); await stage('me', 14); await ev(() => { sheep.view.camYaw = sheep.view.was = 0; }); await go(600); await p.keyboard.down('KeyA'); await go(500); const F = []; for (let k = 0; k < 56; k++) { await p.clock.runFor(16); F.push(await ev(() => { const o = sheep.view.actors.get(sheep.s.me), v = o.group.position.clone(), g = o.group.position; o.group.updateMatrixWorld(true); return { x: g.x, z: g.z, feet: ['footL', 'footR'].map(n => { o.bones[n].getWorldPosition(v); return [v.x, v.y, v.z]; }) }; })); if (k % 8 === 0) await p.screenshot({ path: file('i走路' + k / 8) }); } await p.keyboard.up('KeyA');
     const D = F.map(q => q.feet[0][0] - q.x), step = Math.max(...D) - Math.min(...D), sp = Math.hypot(F.at(-1).x - F[0].x, F.at(-1).z - F[0].z) / ((F.length - 1) * .016), body = Math.PI / 11.3 * sp; ok(Math.abs(sp - 2.3) < .1, '走路每秒 2.3 公尺', sp); ok(step / body > .75 && step / body < 1.25, '腳踩一步和身體前進一樣遠', [step, body]);
+    // 年獸：跑得快，一圈裡蹄只碰地一小段（其他時間騰空），所以量「蹄碰地的那幾格」：蹄在地上移動多少 ÷ 身體前進多少，0 是踩穩、1 是整隻腳被拖著走。2 人局（2.2 倍速）和 10 人局（4 倍速），加上縮小、變大；步頻太快會像抽搐，也一起看
+    await p.clock.resume(); await p.tap('#bmenu'); await ms(300); await p.tap('#ayes'); await ms(500);
+    for (const [bots, kinds] of [[2, ['', 'small']], [10, ['', 'big']]]) {
+      await start('nian', bots); for (const buff of kinds) {
+        const name = `年獸${bots}人${buff ? (buff === 'small' ? '縮小' : '變大') : ''}`; await stage('man', 11.5); await ev(buff => { const n = S.actor(N); n.x = -11; n.z = -3.5; if (buff) S.give(n, buff); }, buff); await go(800); await ev(() => { sheep.view.camYaw = Math.PI / 2; }); await go(200); await p.keyboard.down('KeyW'); await go(400); const G = [];
+        for (let k = 0; k < 60; k++) { await p.clock.runFor(16); G.push(await ev(() => { const o = sheep.view.actors.get(sheep.s.me), g = o.group.position, v = g.clone(); o.group.updateMatrixWorld(true); return { x: g.x, z: g.z, ph: o.ph, k: o.k, feet: ['frontLowerL', 'frontLowerR', 'backFootL', 'backFootR'].map(n => { const b = o.bones[n]; v.set(...b.userData.tail); b.localToWorld(v); return [v.x, v.y, v.z]; }) }; })); if (k % 6 === 0 && k < 48) await p.screenshot({ path: file(`j${name}走路${k / 6}`) }); } await p.keyboard.up('KeyW');
+        const T = (G.length - 1) * .016, far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), v = far(G.at(-1), G[0]) / T, hz = (G.at(-1).ph - G[0].ph) / (2 * Math.PI) / T, K = G[0].k, want = 2.3 * (bots === 2 ? 2.2 : 4) * (buff === 'small' ? 2 : 1); let slide = 0, n = 0, low = 9;
+        for (let j = 0; j < 4; j++) { const lo = Math.min(...G.map(q => q.feet[j][1])); low = Math.min(low, lo); for (let i = 1; i < G.length; i++) if (G[i].feet[j][1] < lo + .05 * K && G[i - 1].feet[j][1] < lo + .05 * K) { slide += Math.hypot(G[i].feet[j][0] - G[i - 1].feet[j][0], G[i].feet[j][2] - G[i - 1].feet[j][2]) / far(G[i], G[i - 1]); n++; } }
+        ok(Math.abs(v / want - 1) < .05 && Math.abs(K - (buff === 'small' ? .5 : buff === 'big' ? 2.5 : 1)) < .05, name + '：跑速和體型', [v, K]); ok(n >= 6 && slide / n < .25, name + '：蹄碰地時沒有跟著身體滑', [+(slide / n).toFixed(3), n]); ok(Math.abs(low) < .06 * K, name + '：蹄有碰到地、沒有陷下去', low); ok(hz > 1 && hz < (buff === 'small' ? 4.2 : buff === 'big' ? 2 : 3), name + '：步頻（每秒幾圈）不會太快', +hz.toFixed(2));
+      }
+      await p.clock.resume(); await p.tap('#bmenu'); await ms(300); await p.tap('#ayes'); await ms(500);
+    }
   } catch (e) { fails.push(tag + ' ' + e.stack.slice(0, 600)); await p.screenshot({ path: file('後搖失敗') }); }
   const bad = await done(); ok(!bad.length, '主控台沒有錯誤', bad.length ? bad : undefined);
 }
