@@ -15,7 +15,7 @@ const PIC = {
 /** 等待室每招一句話；開場每招最多 6 個字 */
 const SAY = {
   charge: [`瞬間衝 ${NIAN.charge.dist} 公尺，衝時炸不到`, '往前撞飛'], butt: [`前面 ${Math.round(NIAN.butt.angle * 180 / Math.PI)} 度都頂飛`, '頂飛前面'], puff: [`彈回炮，冷卻固定 ${NIAN.cd[2]} 秒`, '彈回炮'],
-  dash: ['快跑一小段，躲開年獸', '快跑躲開'], throw: ['一按就丟，丟完要收一下', '拖曳丟過去'], rocket: ['一按就射，射完站一下', '拖曳瞄準'],
+  dash: ['快跑一小段，躲開年獸', '快跑躲開'], throw: ['一按就丟，丟完要收一下', '拖曳丟過去'], rocket: ['站著準備一下，飛很快', '拖曳瞄準'],
 };
 const pic = d => { const e = el('i', 'pic'); e.innerHTML = svg(d); e.setAttribute('aria-hidden', 'true'); return e; };
 const line = (d, b, t) => { const e = el('li'), x = el('div'); x.append(el('b', '', b), el('span', '', t)); e.append(pic(d), x); return e; };
@@ -29,7 +29,7 @@ export class Guide {
     add('誰會贏？', list('glist two2', line(PIC.nian, '年獸', `撐過 ${G.time} 秒就贏`), line(PIC.human, '一般人', `${G.time} 秒內炸倒所有年獸就贏`)));
     add('怎麼操作？', list('glist', line(PIC.stick, '左手推搖桿', '走路'), line(PIC.tap, '右手按按鈕', '放招式'), line(PIC.swipe, '年獸：滑右邊螢幕', '轉視角'), line(PIC.aim, '一般人：按住拖曳', '瞄準，放開就發射')), el('p', 'gkey', '電腦鍵盤：WASD 走路，J、K、L 放招'));
     const col = (n, role) => { const d = el('div', 'gcol ' + role); d.append(el('h4', '', n), list('gskill', ...skills(role, 0))); return d; }, two = el('div', 'gcols'); two.append(col('年獸', 'nian'), col('一般人', 'human')); add('有什麼招式？', two);
-    add('要記得！', list('glist', line(PIC.gift, '碰到紅包，效果隨機', `年獸會叫分身；狂暴 ${R.time.rage} 秒沒冷卻，變澎除外`), line(PIC.rain, `最後 ${R.rush} 秒`, '會下紅包雨'), line(PIC.dizzy, '年獸被炸到', `會暈 ${NIAN.stun.time} 秒，快趁機進攻`), line(PIC.cut, '一般人被打飛', `${HUMAN.up} 秒後才能動，衝刺會停`)));
+    add('要記得！', list('glist', line(PIC.gift, '碰到紅包，效果隨機', `年獸會叫分身；狂暴 ${R.time.rage} 秒沒冷卻，變澎除外`), line(PIC.rain, `最後 ${R.rush} 秒`, '會下紅包雨'), line(PIC.dizzy, '年獸被炸到', `會暈 ${NIAN.stun.time} 秒，快趁機進攻`), line(PIC.cut, '一般人被打飛', `${HUMAN.up} 秒後才能動，準備中的沖天炮也沒了`)));
     this.track = $('gtrack'); this.track.append(...P); this.dots = P.map((_, i) => { const b = el('i'); $('gdots').append(b); return b; });
     const on = (i, f) => $(i).addEventListener('click', () => { act.click(); f(); }); on('gclose', () => this.shut()); on('bclose', () => this.shut());
     // 點卡片外面也關；剛跳出來的 0.4 秒不算，免得連按「加入」「開始」時一閃就關掉

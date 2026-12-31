@@ -189,6 +189,8 @@ return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(
   }
   /** 炮在這裡炸掉：把拖尾接到爆炸的地方。近距離的沖天炮可能一格都還沒畫就炸了，這時從射出的地方畫一整條。e＝boom 事件 */
   tail(e) { const id = e.key ?? e.id, g = e.r > (e.kind === 'rocket' ? HUMAN.rocket.boom : HUMAN.throw.r) ? GIFT.huge : 1; if (e.kind === 'rocket' && !this.last.has('rocket' + id) && e.gone > 0) this.trail.push(id, e.x - sin(e.yaw) * e.gone, e.y, e.z - cos(e.yaw) * e.gone, this.t, g * 1.35); if (e.kind === 'rocket' || this.last.has('cracker' + id)) this.trail.push(id, e.x, max(.1, e.y), e.z, this.t, g * (e.kind === 'rocket' ? 1.35 : 1)); this.last.delete(e.kind + id); }
+  /** 準備射沖天炮：引信的火星，越接近射出噴得越快。(x,y,z)＝引信的位置 */
+  fuse(x, y, z, k) { this.P.rstar.add(x, y, z, { vx: R(-1.4, 1.4), vy: R(.6, 2.4), vz: R(-1.4, 1.4), g: 5, s0: .2 + .2 * k, s1: .1, life: R(.2, .34), color: pick(HOT), hold: .4, rz: R(0, 6) }); }
   /** 扣血：羊毛一團一團炸開，大紅、少數金色 */
   wool(x, y, z) { for (let i = this.n(26), n = i, a0 = R(0, 6); i--;) { const h = R(-.35, 1), a = a0 + i / n * 2 * PI, v = R(3.5, 7.5), q = Math.sqrt(1 - h * h), s = R(.5, .95); this.P.tuft.add(x + sin(a) * .5, y + h * .4, z + cos(a) * .5, { vx: sin(a) * q * v, vz: cos(a) * q * v, vy: h * v * .8 + 1.2, g: 6, drag: 2.4, s0: s * .7, s1: s, color: i % 6 ? pick(['#e5141c', '#e5141c', '#ff3a2a']) : '#ffc23a', life: R(.8, 1.3), hold: .55, pop: .15, floor: .08, rx: R(0, 6), ry: R(0, 6), wx: R(-8, 8), wy: R(-6, 6), wz: R(-8, 8) }); } }
   hitStar(x, y, z) { const p = this.P; p.glow.add(x, y, z, { s0: .5, s1: 2.6, life: .22, color: '#ffb020', hold: .2 }); p.rspark.add(x, y, z, { s0: .4, s1: 1.5, life: .3, color: '#ffc62e', ry: R(0, 6), hold: .4 }); for (let i = 0; i < 4; i++) p.foot.add(x + R(-.4, .4), .05, z + R(-.4, .4), { s0: 1, s1: 2.6, life: .5, ry: R(0, 6), color: '#ffdcc0' }); }
@@ -257,6 +259,7 @@ return;}float d=abs(p.x)-h.x,e=smoothstep(-.14,-.07,d),s=smoothstep(.40,.46,abs(
         if (!o.ring && a.actT >= PUFF.pop) { o.ring = true; this.woolRing(a.x, a.z, scaleOf(a)); }
         if (a.actT > PUFF.leak && (o.air -= dt) <= 0) { o.air = .045; const d = a.yaw + PI + sin(this.t * 31) * .9; const g = scaleOf(a); p.smoke.add(a.x + sin(d) * 1.1 * g, 1.2 * g, a.z + cos(d) * 1.1 * g, { vx: sin(d) * 6, vz: cos(d) * 6, vy: R(-.5, 1.5), drag: 2, s0: .3, s1: 1, life: .4, ry: R(0, 6), color: '#ffffff', hold: .2 }); }
       }
+      if ((this.ft = (this.ft || 0) - dt) <= 0) { this.ft = .03; for (const a of f.actors) if (a.act === 'rocket_warn') { const k = min(1, a.actT / HUMAN.rocket.warn); if (random() < .4 + .6 * k) this.fuse(a.x - sin(a.yaw) * .35, a.y + .8, a.z - cos(a.yaw) * .35, k); } }
       this.buffs(f.actors, dt, hot);
       if (this.last.size > 260) this.last.clear();
       for (const w of f.wools) { V.set(w.x, .06 + abs2(sin(this.t * 2.6 + w.id)) * .1, w.z); Q.setFromAxisAngle(Y, this.t * .8 + w.id); this.wo.put(M.compose(V, Q, S.setScalar(1.35))); }

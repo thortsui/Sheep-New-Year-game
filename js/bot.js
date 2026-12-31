@@ -98,7 +98,7 @@ function human(sim, s, a, m, v, busy) {
   if (hot.length || t.act === 'puff') return; const slip = () => chance(H.slip) ? H.slipBy : 1;
   const slow = hyp(t.vx, t.vz) < 1.5 || t.act === 'charge_end' || t.act === 'butt' || t.act === 'stun';
   if (can(2) && d > H.rocket[0] && d < H.rocket[1] && chance(s.rage > 0 ? BOT.rage.rocket : slow ? .5 : .16) && clear(a, t, .3)) {
-    const T = d / HUMAN.rocket.speed, k = t.act === 'charge' || t.act === 'stun' ? 0 : rnd(...H.lead), px = t.x + t.vx * T * k, pz = t.z + t.vz * T * k; if (sim.skill(a.id, 2, Math.atan2(px - a.x, pz - a.z) + bell(H.miss * slip()))) return;
+    const T = HUMAN.rocket.warn + d / HUMAN.rocket.speed, k = t.act === 'charge' || t.act === 'stun' ? 0 : rnd(...H.lead), px = t.x + t.vx * T * k, pz = t.z + t.vz * T * k; if (sim.skill(a.id, 2, Math.atan2(px - a.x, pz - a.z) + bell(H.miss * slip()))) return;
   }
   let air = 0; for (const q of s.shots) if (q.kind === 'cracker' && !q.reflected) air++;   // 同伴正在丟、或已經在天上的鞭炮（都看得到）就先等等，不要一起浪費
   if (can(1) && d > 2.5 && chance(s.rage > 0 ? BOT.rage.throw : (slow ? H.punish : H.wild) / (1 + air * H.turns))) {   // 飛過去要一段時間才炸，所以丟在年獸要跑到的地方；牠追到人就會停，不會抓超過自己

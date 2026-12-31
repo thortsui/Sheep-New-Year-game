@@ -3,7 +3,7 @@
 import * as T from 'three';
 import * as SK from 'three/addons/utils/SkeletonUtils.js';
 import { get, MAT, SKINS } from './view_assets.js';
-import { PUFF } from './fx.js';
+import { prop, PUFF } from './fx.js';
 import { Couplets } from './couplet.js';
 import { KNOCK, NIAN, HUMAN, GIFT } from './config.js';
 import { twins } from './sim.js';
@@ -32,7 +32,8 @@ export class Human {
     for (const n of LIMB) { const t = B[n].userData.tail; this.len[n] = Math.hypot(...t); this.rest[n] = new T.Vector3(...t).normalize(); this.dir[n] = new T.Vector3(0, -1, 0); this.want[n] = new T.Vector3(0, -1, 0); }
     this.legOff = abs(B.upperLegL.position.y); this.soft = Object.values(B).filter(o => o.userData.phys && !/^(rk|mt|bomb)/.test(o.name)).map(o => ({ o, q: o.quaternion.clone(), k: /^cape/.test(o.name) ? .55 : .3 }));
     this.t = Math.random() * 9; this.ph = 0; this.sp = 0; this.lean = [0, 0, 0]; this.lw = [0, 0, 0]; this.head = [0, 0, 0]; this.hw = [0, 0, 0]; this.lift = 0; this.tilt = 0; this.first = true;
-    this.height = HUMAN_H;
+    // 準備射的時候抱著的沖天炮：很粗，雙手抱著、頭朝前
+    const q = prop('rocket'); this.hold = new T.Mesh(q.geo, q.mat); this.hold.visible = false; this.hold.castShadow = false; this.hold.rotation.x = PI / 2; this.hold.position.set(-.05, .92, .62); this.pivot.add(this.hold); this.height = HUMAN_H;
   }
   w(n, x, y, z) { this.want[n].set(x, y, z).normalize(); }
   arms(lu, ll, ru, rl) { this.w('upperArmL', ...lu); this.w('lowerArmL', ...ll); this.w('handL', ...ll); this.w('upperArmR', ...ru); this.w('lowerArmR', ...rl); this.w('handR', ...rl); }
@@ -53,13 +54,17 @@ export class Human {
       const f = ease(clamp(.35 + T0 / .1)) * (1 - ease(clamp((T0 - .15) / (HUMAN.throw.time - .15)))), q = 1 - f, up = clamp(1 - T0 / .07); L[1] = .7 * f - .3 * up; L[0] += .42 * f; H[1] = -.45 * f;
       this.arms([.5, -.3 * f - .8 * q, -.3 * f], [.25, -.05 * f - .7 * q, .3], [-.5, -.05 * f - .9 * q + 1.6 * up, 1.6 * f - .4 * up], [-.12, -.2 * f - .6 * q + 1.4 * up, 1.6 * f + .3 * q]); if (run < .3) { this.leg('L', .42 * f, .25 * f, .1); this.leg('R', -.32 * f, .3 * f, .1); } rate = 60;
     }
-    else if (act === 'rocket') {   // 一按就射：雙手往前一送，被後座力推得往後仰、蹲低，再慢慢站直
-      const b = ease(clamp(.5 + T0 / .1)) * (1 - ease(clamp((T0 - .2) / (HUMAN.rocket.time - .2)))), q = 1 - b; L[0] = -.42 * b; this.arms([.25, -.1 * b - .9 * q, b], [-.2 * b, .45 * b - .8 * q, b + .3 * q], [-.35, -.05 * b - .9 * q, b], [.05, .4 * b - .8 * q, b + .3 * q]); this.leg('L', .85 * b, 1.1 * b, .06 + .1 * b); this.leg('R', -.5 * b, .8 * b, .06 + .1 * b); rate = 44; H[0] = .25 * b;
+    else if (act === 'rocket_warn') {   // 準備：抱著沖天炮越蹲越低、往前瞄
+      const b = ease(clamp(T0 / (HUMAN.rocket.warn * .7))), q = sin(t * 46) * .02 * b; L[0] = .06 + .24 * b; this.arms([.2, -.35 + q, 1], [-.35, .15 + q, 1], [-.35, -.3 + q, 1], [.1, .12 + q, 1]); this.leg('L', .4 + .5 * b, .45 + .75 * b, .16); this.leg('R', -.3 - .25 * b, .3 + .6 * b, .16); rate = 34; H[0] = -.05 - .2 * b;
+    }
+    else if (act === 'rocket') {   // 射出：被後座力推得往後仰
+      const b = ease(clamp(.5 + T0 / .1)) * (1 - .4 * ease(clamp((T0 - .08) / (HUMAN.rocket.time - .08)))), q = 1 - b; L[0] = -.42 * b; this.arms([.25, -.1 * b - .9 * q, b], [-.2 * b, .45 * b - .8 * q, b + .3 * q], [-.35, -.05 * b - .9 * q, b], [.05, .4 * b - .8 * q, b + .3 * q]); this.leg('L', .85 * b, 1.1 * b, .06 + .1 * b); this.leg('R', -.5 * b, .8 * b, .06 + .1 * b); rate = 44; H[0] = .25 * b;
     }
     else if (act === 'fly') { const w = t * 17; tilt = -min(1.45, T0 * 3.2); L[0] = -.3; this.arms([1, .3 + .5 * sin(w), .3], [.8, .8 * cos(w), .4], [-1, .3 + .5 * cos(w), .3], [-.8, .8 * sin(w), .4]); this.leg('L', .7 + .4 * sin(w), .7, .25); this.leg('R', .7 + .4 * cos(w), .7, .25); H[0] = .3; ground = false; rate = 26; }
     else if (act === 'down') { const up = ease(clamp((T0 - (HUMAN.up - .42)) / .42)); tilt = -PI / 2 * (1 - up); ground = up > .5; const w = sin(t * 9) * .08 * (1 - up); this.arms([1, -.35 - up, .1 + w], [.9, -.4 - up * .5, .1], [-1, -.35 - up, .1 - w], [-.9, -.4 - up * .5, .1]); const c = sin(up * PI); this.leg('L', .18 + 1.1 * c, .25 + 1.7 * c, .22); this.leg('R', .1 + .9 * c, .15 + 1.6 * c, .22); L[0] = .9 * c; H[1] = sin(t * 5) * .3 * (1 - up); rate = 22; }
     else if (act === 'cheer') { const j = abs(sin(t * 5.2)); lift = j * .32; this.arms([.45, 1, .1], [.1 + .3 * sin(t * 10), 1, .1], [-.45, 1, .1], [-.1 + .3 * sin(t * 10), 1, .1]); this.leg('L', .15 + .3 * j, .3 + .5 * j, .14); this.leg('R', -.1 + .2 * j, .3 + .5 * j, .14); H[0] = -.25; }
     else if (act === 'sad') { L[0] = .42; H[0] = .45; H[1] = sin(t * 1.6) * .25; this.arms([.2, -1, .35], [.05, -1, .4], [-.2, -1, .35], [-.05, -1, .4]); this.leg('L', .2, .3); this.leg('R', .1, .25); }
+    this.hold.visible = act === 'rocket_warn'; this.hold.scale.setScalar(a.buff === 'huge' ? 2.3 : 1.3);
     const k = this.first ? 1 : 1 - Math.exp(-rate * dt); for (const n of LIMB) this.dir[n].lerp(this.want[n], k).normalize(); for (let i = 0; i < 3; i++) { this.lean[i] += (L[i] - this.lean[i]) * k; this.head[i] += (H[i] - this.head[i]) * k; } this.lift += (lift - this.lift) * k; this.tilt += (tilt - this.tilt) * (this.first ? 1 : 1 - Math.exp(-16 * dt)); this.first = false;
     this.pose(ground); const lie = clamp(-this.tilt / (PI / 2)), far = act === 'fly' && Math.hypot(a.vx || 0, a.vz || 0) > 12;
     // 被衝撞飛很遠：以身體中心後空翻兩圈，落地時剛好接回躺平

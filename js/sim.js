@@ -3,8 +3,9 @@
 import { ARENA, GAME, HUMAN, NIAN, KNOCK, WOOL, GIFT, nianHp, nianFast, coolScale } from './config.js';
 
 export const DT = 1 / GAME.tick;
+const SLACK = 1e-3;   // 時間打包成毫秒再接續會差一點點，準備時間到了沒有要留這麼多餘裕，換房主才不會晚一步
 const ENDUP = 1.2;   // 分出勝負時還躺著的人，最多再躺這麼久就起來
-export const ACTS = ['idle', 'run', 'charge', 'charge_end', 'butt', 'puff', 'dash', 'throw', 'rocket', 'fly', 'down', 'dead', 'stun'];
+export const ACTS = ['idle', 'run', 'charge', 'charge_end', 'butt', 'puff', 'dash', 'throw', 'rocket_warn', 'rocket', 'fly', 'down', 'dead', 'stun'];
 const FREE = new Set(['idle', 'run', 'throw', 'puff']);      // 這些動作期間可以走路
 const PHASES = ['countdown', 'play', 'end'], G = 18, TAU = Math.PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, hyp = Math.hypot;
@@ -79,7 +80,7 @@ export function pose(s) {
 }
 /** 沖天炮每秒飛幾公尺；被年獸彈回來的比較慢 */
 const speedOfShot = s => s.reflected ? NIAN.puff.back.speed : HUMAN.rocket.speed;
-/** 往回推到還沒丟出去、射出去（或還沒彈回來）的時候：t 是負的，不能畫 */
+/** 還沒射出去（沖天炮準備中，t 從 −準備秒數 數到 0），或往回推到還沒丟出去、彈回來的時候：t 是負的，不能畫、不會打到東西 */
 export const early = s => s.t < 0;
 /** 把飛行物往前推 dt 秒，負的就是往回（畫面內插、外插用，不判定） */
 export const advance = (s, dt) => { const t = s.t + dt; return s.kind === 'rocket' ? { ...s, t, gone: clamp(s.gone + (Math.max(0, t) - Math.max(0, s.t)) * speedOfShot(s), 0, s.range) } : { ...s, t: Math.min(s.dur, t) }; };
@@ -100,7 +101,7 @@ export function aimed(a, actors, i, yaw, to) {
 /** 一次出手會放出去的炮（i：1 鞭炮、2 沖天炮），房主和訪客的預測都用這一份。id 由呼叫的人給 */
 export function launch(a, i, near) {
   const T = HUMAN.throw, H = ARENA.half, q = o => ({ id: 0, owner: a.id, reflected: false, big: a.buff === 'huge', by: 0, x: a.x, z: a.z, t: 0, y0: 0, tx: 0, tz: 0, high: 0, dur: 1, yaw: 0, gone: 0, range: 0, ...o });
-  if (i === 2) return fan(a).map(o => q({ kind: 'rocket', yaw: wrap(a.yaw + o), range: HUMAN.rocket.range }));
+  if (i === 2) return fan(a).map(o => q({ kind: 'rocket', t: -HUMAN.rocket.warn, yaw: wrap(a.yaw + o), range: HUMAN.rocket.range }));
   const dx = near.x - a.x, dz = near.z - a.z; return fan(a).map(o => { const c = Math.cos(o), n = Math.sin(o); return q({ kind: 'cracker', y0: T.hand, tx: o ? clamp(a.x + dx * c + dz * n, -H, H) : near.x, tz: o ? clamp(a.z + dz * c - dx * n, -H, H) : near.z, high: T.high, dur: T.fly }); });
 }
 function nearest(a, actors) { let best = null, d = 1e9; for (const n of actors) if (n.role === 'nian' && n.act !== 'dead') { const e = hyp(n.x - a.x, n.z - a.z); if (e < d) { d = e; best = n; } } return best; }
@@ -108,9 +109,9 @@ function nearest(a, actors) { let best = null, d = 1e9; for (const n of actors) 
 /** 目前所有的攻擊預警（年獸的衝撞、頂都沒有預警，只剩彈回去的炮）。side＝發動攻擊的一方。late＝往前推幾秒 */
 export function warnsOf(st, late = 0) {
   const out = [], W = (id, side, shape, x, z, yaw, t, dur, o) => out.push({ id, side, shape, x, z, yaw, len: 0, width: 0, r: 0, angle: 0, t: Math.min(t, dur), dur, ...o });
-  for (const s of st.shots) {   // 飛行期間才有
+  for (const s of st.shots) {   // 鞭炮只有飛行期間有；沖天炮按下就有，準備完剛好填滿，斷招就跟著消失
     const side = s.reflected ? 'nian' : 'human';
-    if (s.kind === 'rocket') W('s' + s.id, side, 'line', s.x, s.z, s.yaw, s.t + late, s.range / speedOfShot(s), { len: s.range, width: HUMAN.rocket.width * bigOf(s) });
+    if (s.kind === 'rocket') W('s' + s.id, side, 'line', s.x, s.z, s.yaw, s.reflected ? s.t + late : HUMAN.rocket.warn + s.t + late, s.reflected ? s.range / speedOfShot(s) : HUMAN.rocket.warn, { len: s.range, width: HUMAN.rocket.width * bigOf(s) });
     else W('s' + s.id, side, 'circle', s.tx, s.tz, 0, s.t + late, s.dur, { r: HUMAN.throw.r * bigOf(s) });
   }
   return out;
@@ -163,15 +164,15 @@ export class Sim {
     if (a.role === 'nian') {
       if (i === 0) { act('charge'); a.pushT = 0; this.emit('charge', at); } else if (i === 1) { act('butt'); this.butt(a, at); } else { act('puff'); this.emit('puff', at); }
     } else if (i === 0) { act('dash'); this.emit('dash', at); }
-    else {   // 一按就離手，之後才收招。落點、方向、幾發、多大都在這一刻決定
-      const l = launch(a, i, m.near); for (const q of l) { q.id = this.id(); s.shots.push(q); } act(i === 1 ? 'throw' : 'rocket'); this.emit(a.act, { ...at, ids: l.map(q => q.id) });   // ids：訪客靠它認出哪幾顆是自己畫面上先丟出去的
+    else {   // 鞭炮一按就離手；沖天炮先準備，由 fly() 射出。落點、方向、幾發、多大都在按下這一刻決定
+      const l = launch(a, i, m.near); for (const q of l) { q.id = this.id(); s.shots.push(q); } act(i === 1 ? 'throw' : 'rocket_warn'); if (i === 1) this.emit('throw', { ...at, ids: l.map(q => q.id) });   // ids：訪客靠它認出哪幾顆是自己畫面上先丟出去的
     }
     return true;
   }
   id() { const s = this.s, n = s.next; s.next = n % 60000 + 1; return n; }
 
   /** 玩家離開；有一方全走光就分出勝負 */
-  remove(id) { const s = this.s; s.actors = s.actors.filter(a => a.id !== id); if (s.phase !== 'end') this.judge(); }
+  remove(id) { const s = this.s; s.actors = s.actors.filter(a => a.id !== id); s.shots = s.shots.filter(q => q.owner !== id || !early(q)); if (s.phase !== 'end') this.judge(); }
   judge() {
     const s = this.s; if (s.phase === 'end') return;
     const n = s.actors.filter(a => a.role === 'nian' && a.act !== 'dead').length, h = s.actors.filter(a => a.role === 'human').length;
@@ -210,6 +211,7 @@ export class Sim {
     else if (a.act === 'butt') { if (T >= NIAN.butt.total) go('idle'); }
     else if (a.act === 'stun') { if (T >= NIAN.push.time + NIAN.stun.time) go('idle'); }
     else if (a.act === 'dash') { const D = HUMAN.dash, d = D.dist / D.time * Math.min(dt, D.time - a.actT + dt); slide(a, sx * d, cz * d, HUMAN.r); if (T >= D.time) go('idle'); }
+    else if (a.act === 'rocket_warn') { if (T >= HUMAN.rocket.warn - SLACK) go('rocket'); }   // 炮在同一步由 fly() 射出
     else if (a.act === 'rocket') { if (T >= HUMAN.rocket.time) go('idle'); }
     else if (a.act === 'fly') {
       const kx = a.vx, kz = a.vz; a.y += a.vy * dt - G * dt * dt / 2; a.vy -= G * dt;
@@ -226,10 +228,10 @@ export class Sim {
     for (const h of this.s.actors) if (h.role === 'human') { const k = clamp(((h.x - x) * dx + (h.z - z) * dz) / L, 0, 1), ex = h.x - x - dx * k, ez = h.z - z - dz * k; if (hyp(ex, ez) <= NIAN.charge.width * scaleOf(n) / 2 + .1 && (b === n || clear(x + dx * k, z + dz * k, h.x, h.z))) { const side = Math.sign(Math.cos(n.yaw) * (h.x - b.x) - Math.sin(n.yaw) * (h.z - b.z)) || 1; this.knock(h, n, n.yaw + side * .35, 'charge'); } }
   }
   /** 擊退一位一般人；從這一刻起 HUMAN.up 秒後才能動（actT 在飛和躺的時候連續計時）。飛行中、倒地、剛起身都不會再被打。
-   *  【定】正在衝刺就打斷，停下來，冷卻不退。炮一按就離手，之後被打飛照飛照炸，不算打斷。knock 事件的 cut 是被打斷的技能（0 衝刺），沒有就是 -1 */
+   *  【定】正在衝刺就打斷，停下來；沖天炮還在準備就不射，預警一起消失；冷卻不退。已經離手的炮照飛照炸，不算打斷。knock 事件的 cut 是被打斷的技能（0 衝刺、2 沖天炮），沒有就是 -1 */
   knock(h, by, yaw, kind) {
     if (h.act === 'fly' || h.act === 'down' || h.inv > 0) return false;
-    const K = KNOCK[kind], cut = h.act === 'dash' ? 0 : -1;
+    const K = KNOCK[kind], s = this.s, mine = s.shots.filter(q => q.owner === h.id && early(q)), cut = h.act === 'dash' ? 0 : mine.length ? 2 : -1; for (const q of mine) q.cut = true; if (mine.length) s.shots = s.shots.filter(q => !q.cut);
     h.act = 'fly'; h.actT = 0; h.y = .01; h.vx = Math.sin(yaw) * K.dist / K.time; h.vz = Math.cos(yaw) * K.dist / K.time; h.vy = G * K.time / 2; h.inv = HUMAN.safe;
     if (by) by.knocks++; this.emit('knock', { x: h.x, y: 1, z: h.z, id: h.id, by: by ? by.id : 0, kind, yaw: wrap(yaw), cut }); return true;
   }
@@ -237,8 +239,11 @@ export class Sim {
   bump() { const s = this.s; for (const n of s.actors) if (n.role === 'nian' && n.act !== 'dead') for (const a of s.actors) { if (a === n || a.act === 'fly' || a.act === 'dead' || (a.role === 'nian' && a.id < n.id)) continue; const big = n.buff === 'big', R = NIAN.r * scaleOf(n) + radius(a.role) * scaleOf(a), dx = a.x - n.x, dz = a.z - n.z, d = hyp(dx, dz); if (d >= R) continue; if (big && n.act !== 'stun' && a.role === 'human' && this.knock(a, n, d > .05 ? Math.atan2(dx, dz) : n.yaw, 'puff')) continue; const k = Math.min(R - d, big || a.buff === 'big' ? .3 : 9), ux = d > 1e-4 ? dx / d : 0, uz = d > 1e-4 ? dz / d : 1; if (a.role === 'nian') { slide(a, ux * k / 2, uz * k / 2, wallR('nian', a.buff)); slide(n, -ux * k / 2, -uz * k / 2, wallR('nian', n.buff)); } else slide(a, ux * k, uz * k, HUMAN.r); } }
   fly(dt) {
     const s = this.s, keep = [], puffs = s.actors.filter(a => a.act === 'puff');
+    const fire = new Map(); for (const q of s.shots) if (early(q) && (q.t += dt) >= -SLACK) { q.t = 0; fire.set(q.owner, (fire.get(q.owner) || new Set()).add(q)); }   // 沖天炮準備好了：這一步射出，下一步開始飛
+    for (const [id, l] of fire) { const o = this.actor(id); this.emit('rocket', { x: o.x, y: 0, z: o.z, id, by: id, yaw: o.yaw, ids: [...l].map(q => q.id) }); }
     for (const q of s.shots) {
-      const last = pose(q); let done = false; q.t += dt;
+      if (q.cut) continue; if (early(q) || fire.get(q.owner)?.has(q)) { const o = this.actor(q.owner); q.x = o.x; q.z = o.z; keep.push(q); continue; }
+      const last = pose(q); let done = false; q.t += dt; if (q.kind === 'cracker' && q.t >= q.dur - dt / 2) q.t = q.dur;   // 落在最接近的那一步，不會每次都晚
       if (q.kind === 'rocket') {
         const R = HUMAN.rocket, v = speedOfShot(q), n = Math.ceil(v * dt / .2 - 1e-6);   // 一步飛 2 公尺，每 0.2 公尺看一次，才不會穿過牆、障礙物和年獸
         for (let i = 0; i < n && !done; i++) {
@@ -255,7 +260,7 @@ export class Sim {
       }
       if (!done) keep.push(q);
     }
-    s.shots = keep;
+    s.shots = keep.filter(q => !q.cut);   // 這一步裡準備的人被別的爆炸打飛
   }
   /** 變澎反彈：飛回丟的人現在的位置；丟的人不在了就原路彈開 */
   bounce(q, n, p) {
@@ -316,18 +321,18 @@ const ANG = 10000, VEL = 300;   // 衝撞每秒 46 公尺（縮小時 91），�
 const BUFFS = ['', 'cool', 'reset', 'big', 'small', 'refresh', 'triple', 'huge', 'twin'];   // 新的只能加在最後
 /** 完整狀態 → ArrayBuffer。12 人約 0.5～0.9 KB、30 人約 1.3～2.5 KB，新房主可以直接用它接續 */
 export function pack(s) {
-  const w = new W(64 + s.actors.length * 50 + s.shots.length * 24 + s.wools.length * 8 + s.gifts.length * 8); w.u8(8); w.u8(s.round); w.u32(s.t); w.u8(PHASES.indexOf(s.phase)); w.u16(s.pre * 1000); w.u16(s.left * 1000); w.u16(s.rage * 1000); w.u8(s.humans); w.u32(s.seed); w.u16(s.next); w.u8(s.winner ? s.winner === 'nian' ? 1 : 2 : 0);
+  const w = new W(64 + s.actors.length * 50 + s.shots.length * 24 + s.wools.length * 8 + s.gifts.length * 8); w.u8(9); w.u8(s.round); w.u32(s.t); w.u8(PHASES.indexOf(s.phase)); w.u16(s.pre * 1000); w.u16(s.left * 1000); w.u16(s.rage * 1000); w.u8(s.humans); w.u32(s.seed); w.u16(s.next); w.u8(s.winner ? s.winner === 'nian' ? 1 : 2 : 0);
   w.u8(s.actors.length); for (const a of s.actors) { w.u8(a.id); w.u8((a.role === 'nian' ? 1 : 0) | ACTS.indexOf(a.act) << 1); w.i16(a.x * 1000); w.i16(a.y * 1000); w.i16(a.z * 1000); w.i16(wrap(a.yaw) * ANG); w.i16(a.vx * VEL); w.i16(a.vy * 1000); w.i16(a.vz * VEL); w.u8(a.hp); w.u8(a.hpMax); for (const c of a.cd) w.u16(c * 1000); w.u16(a.actT * 1000); w.u16(a.inv * 1000); w.i16(a.ax * 1000); w.i16(a.az * 1000); w.i8(a.mx * 127); w.i8(a.mz * 127); w.u16(a.ack); w.u8(Math.min(255, a.hits)); w.u8(Math.min(255, a.knocks)); w.u8(Math.min(255, a.wool)); w.u8(BUFFS.indexOf(a.buff)); w.u16(a.buffT * 1000); if (a.role === 'nian') { w.u16(a.pushT * 1000); w.i16(a.pushYaw * ANG); w.u16(a.calmT * 1000); w.u8(a.dent); } }
-  w.u16(s.shots.length); for (const q of s.shots) { w.u16(q.id); w.u8(q.owner); w.u8(q.by); w.u8((q.kind === 'rocket' ? 1 : 0) | (q.reflected ? 2 : 0) | (q.big ? 4 : 0)); w.i16(q.x * 1000); w.i16(q.z * 1000); w.u16(q.t * 1000); if (q.kind === 'rocket') { w.i16(q.yaw * ANG); w.u16(q.gone * 1000); } else { w.u16(q.y0 * 1000); w.i16(q.tx * 1000); w.i16(q.tz * 1000); w.u16(q.high * 1000); w.u16(q.dur * 1000); } }
+  w.u16(s.shots.length); for (const q of s.shots) { w.u16(q.id); w.u8(q.owner); w.u8(q.by); w.u8((q.kind === 'rocket' ? 1 : 0) | (q.reflected ? 2 : 0) | (q.big ? 4 : 0)); w.i16(q.x * 1000); w.i16(q.z * 1000); w.i16(q.t * 1000); /* 準備中是負的 */ if (q.kind === 'rocket') { w.i16(q.yaw * ANG); w.u16(q.gone * 1000); } else { w.u16(q.y0 * 1000); w.i16(q.tx * 1000); w.i16(q.tz * 1000); w.u16(q.high * 1000); w.u16(q.dur * 1000); } }
   w.u8(s.wools.length); for (const o of s.wools) { w.u16(o.id); w.i16(o.x * 1000); w.i16(o.z * 1000); }
   w.u8(s.gifts.length); for (const g of s.gifts) { w.u16(g.id); w.i16(g.x * 1000); w.i16(g.z * 1000); w.u16(g.t * 1000); } return w.done();
 }
 /** 格式不對回傳 null */
 export function unpack(b) {
   try {
-    const r = new R(b); if (r.u8() !== 8) return null; const s = { round: r.u8(), t: r.u32(), phase: PHASES[r.u8()], pre: r.u16() / 1000, left: r.u16() / 1000, rage: r.u16() / 1000, humans: r.u8(), seed: r.u32(), next: r.u16(), winner: [null, 'nian', 'human'][r.u8()], actors: [], shots: [], wools: [], gifts: [] }, m = () => r.i16() / 1000, u = () => r.u16() / 1000; if (!s.phase) return null;
+    const r = new R(b); if (r.u8() !== 9) return null; const s = { round: r.u8(), t: r.u32(), phase: PHASES[r.u8()], pre: r.u16() / 1000, left: r.u16() / 1000, rage: r.u16() / 1000, humans: r.u8(), seed: r.u32(), next: r.u16(), winner: [null, 'nian', 'human'][r.u8()], actors: [], shots: [], wools: [], gifts: [] }, m = () => r.i16() / 1000, u = () => r.u16() / 1000; if (!s.phase) return null;
     let n = r.u8(); if (n > GAME.maxPlayers) return null; while (n--) { const id = r.u8(), f = r.u8(), act = ACTS[f >> 1]; if (!act) return null; s.actors.push({ id, role: f & 1 ? 'nian' : 'human', act, x: m(), y: m(), z: m(), yaw: r.i16() / ANG, vx: r.i16() / VEL, vy: m(), vz: r.i16() / VEL, hp: r.u8(), hpMax: r.u8(), cd: [u(), u(), u()], actT: u(), inv: u(), ax: m(), az: m(), mx: r.i8() / 127, mz: r.i8() / 127, ack: r.u16(), hits: r.u8(), knocks: r.u8(), wool: r.u8(), buff: BUFFS[r.u8()] || '', buffT: u(), pushT: f & 1 ? u() : 0, pushYaw: f & 1 ? r.i16() / ANG : 0, calmT: f & 1 ? u() : 0, dent: f & 1 ? r.u8() : 0 }); }
-    n = r.u16(); while (n--) { const q = { id: r.u16(), owner: r.u8(), by: r.u8() }, f = r.u8(); q.kind = f & 1 ? 'rocket' : 'cracker'; q.reflected = !!(f & 2); q.big = !!(f & 4); q.x = m(); q.z = m(); q.t = u(); if (f & 1) Object.assign(q, { yaw: r.i16() / ANG, gone: u(), range: HUMAN.rocket.range, y0: 0, tx: 0, tz: 0, high: 0, dur: 1 }); else Object.assign(q, { y0: u(), tx: m(), tz: m(), high: u(), dur: u(), yaw: 0, gone: 0, range: 0 }); s.shots.push(q); }
+    n = r.u16(); while (n--) { const q = { id: r.u16(), owner: r.u8(), by: r.u8() }, f = r.u8(); q.kind = f & 1 ? 'rocket' : 'cracker'; q.reflected = !!(f & 2); q.big = !!(f & 4); q.x = m(); q.z = m(); q.t = m(); if (f & 1) Object.assign(q, { yaw: r.i16() / ANG, gone: u(), range: HUMAN.rocket.range, y0: 0, tx: 0, tz: 0, high: 0, dur: 1 }); else Object.assign(q, { y0: u(), tx: m(), tz: m(), high: u(), dur: u(), yaw: 0, gone: 0, range: 0 }); s.shots.push(q); }
     n = r.u8(); while (n--) s.wools.push({ id: r.u16(), x: m(), z: m() });
     n = r.u8(); while (n--) s.gifts.push({ id: r.u16(), x: m(), z: m(), t: u() }); return s;
   } catch { return null; }

@@ -358,7 +358,7 @@ export class Session {
     this.heard = Date.now(); if (typeof d !== 'string') { if (d instanceof ArrayBuffer) this.gotSnap(d); return; } const m = parse(d, 65536); if (!m) return;
     if (m.k === 'p') this.put(this.wire, { k: 'q', t: m.t }); else if (m.k === 'q') this.rtt = Math.max(0, Date.now() - m.t);
     else if (m.k === 'room') { if (!okRoom(m.r, this.mt) || m.r.rev < this.R.rev) return; tidy(m.r, this.mt); const fresh = m.r.round !== this.R.round; this.R = m.r; this.epoch = m.r.epoch; if (fresh) { this.flushEvents(true); this.tl = new Timeline(); this.snap = null; this.pred = this.shove = this.fore = null; this.mine = []; this.shoveAt = undefined; this.hist = []; this.ended.clear(); if (m.snap) this.gotSnap(unb64(m.snap)); } this.changed(); }
-    else if (m.k === 'ev') { if (Array.isArray(m.l)) for (const e of m.l.slice(0, 200)) if (e && typeof e.t === 'string') { e.got = clock(); if (e.id === this.me && Array.isArray(e.ids)) e.mute = this.own(e); this.evq.push(e); } }
+    else if (m.k === 'ev') { if (Array.isArray(m.l)) for (const e of m.l.slice(0, 200)) if (e && typeof e.t === 'string') { e.got = clock(); if (e.id === this.me && Array.isArray(e.ids)) e.mute = this.own(e); if (e.id === this.me && e.t === 'knock' && e.cut === 2) this.mine = this.mine.filter(g => g.act !== 'rocket' || g.ids); /* 準備中被打飛 */ this.evq.push(e); } }
     else if (m.k === 'go') { this.tl = new Timeline(); if (this.snap) this.tl.push(this.snap, clock()); if (this.ui) this.closeUi(); }
     else if (m.k === 'move') { if (this.idle_() && Number.isInteger(m.slot) && m.slot >= 0 && m.slot < MATCH.slots) this.rematch(m.slot); }
     else if (m.k === 'bye') { if (m.why === 'kicked' || (m.why === 'idle' && this.mt)) return this.finish(m.why); this.migrate({ sure: true, why: m.why === 'left' ? 'left' : m.why === 'hidden' ? 'hidden' : 'moved', follow: okAddr(m.host) ? m.host : null }); }
@@ -429,7 +429,7 @@ export class Session {
       const T = this.tl.at(clock()); if (!T) return out; const { a, b, k } = T; s = b && k >= 1 ? b : a; w = this.snap || s; if (!this.ui) this.flushEvents();
       const near = (p, q) => Math.hypot(p.x - q.x, p.z - q.z) < .5; if (b) for (const q of b.actors) { const p = a.actors.find(p => p.id === q.id); if (p) pos.set(q.id, Math.hypot(p.x - q.x, p.z - q.z) > (q.role === 'nian' ? 20 : 3.5) ? q : q.role === 'nian' && k > 1 ? { ...q, ...coast(q, Math.min(80, T.t - b.t) / 1000) } : q.role === 'nian' && p.act === 'charge' && near(coast(p, (b.t - a.t) / 1000), q) ? { ...mixPos(p, q, k), ...coast(p, (T.t - a.t) / 1000) } : mixPos(p, q, k)); }   // 年獸衝撞時兩份快照差 3 公尺以上，也要畫出中間；從前一份照衝撞的速度算，撞到東西停下的那一段才不會先衝到再被拉回來
       late = this.ui ? 0 : Math.max(0, Math.min(.12, (T.t - s.t) / 1000)); fly = this.flying(a, b, this.ui ? s.t : Math.min(T.t, (b || a).t + 120));
-      if (b && s === a) for (const q of b.actors) { const t = q.actT - (b.t - T.t) / 1000; if ((q.act === 'throw' || q.act === 'rocket') && t >= 0) toss.set(q.id, { act: q.act, actT: t, yaw: q.yaw }); }   // 兩份快照之間才出手的：炮已經補畫出來了，動作也要一起開始
+      if (b && s === a) for (const q of b.actors) { const t = q.actT - (b.t - T.t) / 1000; if (['throw', 'rocket_warn', 'rocket'].includes(q.act) && t >= 0) toss.set(q.id, { act: q.act, actT: t, yaw: q.yaw }); }   // 兩份快照之間才出手的：炮已經補畫出來了，動作也要一起開始
     }
     out.pre = Math.max(0, s.pre - (s.phase === 'countdown' ? late : 0)); out.timeLeft = Math.max(0, Math.min(GAME.time, s.left - (s.phase === 'play' ? late : 0))); out.winner = s.winner; out.rage = s.phase === 'play' ? Math.max(0, (s.rage || 0) - late) : 0;
     const mine = this.p(this.me), me = w.actors.find(a => a.id === this.me);
@@ -454,14 +454,15 @@ export class Session {
     for (const e of boom.values()) if (e.kind === 'rocket' && !have.has(e.id) && !B.has(e.id) && e.at >= t && Number.isFinite(e.gone)) { const f = advance({ id: e.id, kind: 'rocket', owner: e.by, reflected: !!e.reflected, big: e.r > HUMAN.rocket.boom, x: e.x - Math.sin(e.yaw) * e.gone, z: e.z - Math.cos(e.yaw) * e.gone, yaw: e.yaw, gone: e.gone, range: HUMAN.rocket.range, t: e.gone / (e.reflected ? NIAN.puff.back.speed : HUMAN.rocket.speed) }, (t - e.at) / 1000); if (!early(f)) L.push(f); }
     return L;
   }
-  /** 訪客自己丟的炮：按下就先在自己畫面上飛，不等房主。爆炸要照比較晚的畫面時間播，所以飛慢一點點，讓炮到的時候剛好炸。
+  /** 訪客自己丟的炮：按下（沖天炮是準備完）就先在自己畫面上飛，不等房主。準備中被打飛就取消。爆炸要照比較晚的畫面時間播，所以飛慢一點點，讓炮到的時候剛好炸。
    *  own()＝房主回覆了，記下是哪幾顆；mineOf()＝這一顆是不是先畫過的；flyMine()＝每一幀往前飛，並把房主那一份換掉。被彈回來的改畫房主的 */
-  own(e) { const t = clock(), g = this.mine.find(g => !g.ids && g.act === e.t && t - g.at < 1200); if (!g) return false; g.ids = e.ids; g.T = e.at; g.l.length = Math.min(g.l.length, e.ids.length); return true; }
+  own(e) { const t = clock(), g = this.mine.find(g => !g.ids && g.act === e.t && t - g.at < 1500); if (!g) return false; g.ids = e.ids; g.T = e.at; g.l.length = Math.min(g.l.length, e.ids.length); return true; }
   mineOf(id) { for (const g of this.mine) { const i = g.ids ? g.ids.indexOf(id) : -1; if (g.l[i]) return g.l[i]; } return null; }
   flyMine(list, actors, dt) {
     const t = clock(), play = this.tl.play, hide = new Set(), L = [], R = HUMAN.rocket; if (this.ui || this.R.phase !== 'play') { this.mine = []; return list; } const me = this.snap.actors.find(a => a.id === this.me);
     this.mine = this.mine.filter(g => {
-      if (!g.ids && (t - g.at > 1200 || (['fly', 'down'].includes(me?.act) && t - g.at > (this.rtt ?? 80) + 150))) return false;   // 房主沒有收（例如那時候已經被打飛）
+      const lie = ['fly', 'down'].includes(me?.act), from = g.at + g.warn; if (!g.ids && (t - from > 1200 || (lie && (t < from || t - from > (this.rtt ?? 80) + 150)))) return false;   // 房主沒有收（例如那時候已經被打飛）
+      if (t < from && !g.ids) return true; if (g.warn && !g.fired) { g.fired = true; const q = g.l[0].q; this.emit('event', { t: 'rocket', x: q.x, y: 0, z: q.z, id: this.me, by: this.me, yaw: q.yaw }); }   // 準備完：射出、出聲
       g.l.forEach((o, i) => {
         const id = g.ids?.[i], q = o.q; if (o.done) return; const e = id && this.evq.find(e => e.id === id && (e.t === 'boom' || e.t === 'reflect')), now = id && list.find(q => q.id === id), real = id && this.snap.shots.find(q => q.id === id && !q.reflected);
         if ((id && this.ended.has(id)) || (now && now.reflected)) { o.done = true; return; } if (id) hide.add(id);
@@ -482,20 +483,20 @@ export class Session {
     if (!(a.act === 'idle' || a.act === 'run' || (F && LEAPS.includes(a.act))) || (a.cd[i] - (t - this.snapAt) / 1000 > .02 && !(this.snap.rage > 0))) return; const C = NIAN.charge, q = rateOf({ act, buff: a.buff });
     if (a.role === 'human') {
       const P = { id: a.id, buff: a.buff, x: this.pred.x, z: this.pred.z, yaw: a.yaw }, m = aimed(P, this.snap.actors, i, yaw, to); if (!m) return; P.yaw = m.yaw; this.mineN = (this.mineN || 0) % 9000 + 10;
-      this.mine.push({ act, at: t, ids: null, T: this.snap.t + t - this.snapAt + (this.rtt ?? 80), l: launch(P, i, m.near).map((q, n) => ({ q: { ...q, id: 1e5 + this.mineN + n } })) });   // T＝房主放出去的時間，回覆之前先用估的；id 超過 60000，不會和房主的重複
-      this.fore = { act, at: t, ms: (i === 1 ? HUMAN.throw : HUMAN.rocket).time * 1000, yaw: m.yaw, seen: false }; this.emit('event', { t: act, x: P.x, y: 0, z: P.z, id: a.id, by: a.id, yaw: m.yaw }); return;
+      const T = i === 1 ? HUMAN.throw : HUMAN.rocket, warn = (T.warn || 0) * 1000; this.mine.push({ act: i === 1 ? 'throw' : 'rocket', at: t, warn, ids: null, T: this.snap.t + t - this.snapAt + (this.rtt ?? 80) + warn, l: launch(P, i, m.near).map((q, n) => ({ q: { ...q, t: 0, id: 1e5 + this.mineN + n } })) });   // T＝房主放出去的時間，回覆之前先用估的；id 超過 60000，不會和房主的重複
+      this.fore = { act, at: t, ms: warn + T.time * 1000, yaw: m.yaw, seen: false }; if (!warn) this.emit('event', { t: act, x: P.x, y: 0, z: P.z, id: a.id, by: a.id, yaw: m.yaw }); return;
     }
     this.fore = { act, at: t, ms: (i ? NIAN.butt.total : C.time + C.back) * 1000 / q, run: i ? 0 : C.time * 1000 / q, q, buff: a.buff, gone: 0, yaw, seen: false }; this.leapt[act] = t; this.emit('event', { t: act, x: this.pred.x, y: 0, z: this.pred.z, id: a.id, by: a.id, yaw });
   }
   /** 先做的動作現在怎樣：房主說我在做別的（暈眩、倒下、別的技能）就放棄；做完就先走，房主那邊也差不多同時做完 */
   leaping(a) {
-    let F = this.fore; if (!F) return null; const t = clock(); if (!['idle', 'run', ...LEAPS].includes(a.act) || t > F.at + F.ms + 500) return this.fore = null; const mine = a.act === F.act || (F.act === 'charge' && a.act === 'charge_end'); if (mine) F.seen = true; if (t < F.at + F.ms) return F;
+    let F = this.fore; if (!F) return null; const t = clock(); if (!['idle', 'run', ...LEAPS].includes(a.act) || t > F.at + F.ms + 500) return this.fore = null; const mine = a.act === F.act || (F.act === 'charge' && a.act === 'charge_end') || (F.act === 'rocket_warn' && a.act === 'rocket'); if (mine) F.seen = true; if (t < F.at + F.ms) return F;
     if (F.next !== undefined) { const y = F.next; delete F.next; this.leap(...y); return this.fore; } if (F.seen && !mine) return this.fore = null; return F;
   }
   /** 訪客的自己：可以走的時候先在本機走，被打或用技能時跟著房主最新的位置滑過去 */
   predict(o, a, dt) {
     const age = this.ui ? 0 : Math.min(.15, (clock() - this.snapAt) / 1000), P = this.pred ||= { x: a.x, y: a.y, z: a.z }, K = this.R.phase === 'play' && !this.ui, k = 1 - Math.exp(-dt * 18), F = K ? this.leaping(a) : this.fore = null, el = F ? clock() - F.at : 0, toss = F && F.act === 'throw' && el < F.ms, act = toss ? 'throw' : F ? 'run' : a.act;
-    if (F && el < F.ms && !toss) { P.y += (0 - P.y) * k; o.yaw = F.yaw; o.vx = o.vz = 0; if (F.act === 'butt') { o.act = 'butt'; o.actT = el / F.ms * NIAN.butt.total; } else if (F.act === 'rocket') { o.act = 'rocket'; o.actT = el / 1000; }
+    if (F && el < F.ms && !toss) { P.y += (0 - P.y) * k; o.yaw = F.yaw; o.vx = o.vz = 0; if (F.act === 'butt') { o.act = 'butt'; o.actT = el / F.ms * NIAN.butt.total; } else if (F.act === 'rocket_warn') { const w = HUMAN.rocket.warn, on = el / 1000 < w; o.act = on ? 'rocket_warn' : 'rocket'; o.actT = el / 1000 - (on ? 0 : w); }
       else {   // 衝撞：和房主用同一份 rush()，撞到東西就提早收招
         const C = NIAN.charge, x = P.x, z = P.z; if (F.end === undefined) { const d = C.dist * Math.min(1, el / F.run) - F.gone; F.gone += d; if (rush(P, F.yaw, d, F.buff)) { F.end = el; F.ms = Math.min(F.ms, el + C.back * 1000 / F.q); } else if (el >= F.run) F.end = F.run; }
         const on = F.end === undefined; o.act = on ? 'charge' : 'charge_end'; o.actT = (on ? el : el - F.end) / 1000 * F.q; if (on && dt > 0) { o.vx = (P.x - x) / dt; o.vz = (P.z - z) / dt; } } }
@@ -508,7 +509,7 @@ export class Session {
 }
 Object.assign(Session.prototype, Matching);
 /** 訪客可以先在自己畫面上做的招式，順序和技能編號一樣；LEAPS 是這些招式的所有動作，包括衝撞的收招 */
-const LEAP = { nian: ['charge', 'butt'], human: [null, 'throw', 'rocket'] }, LEAPS = ['charge', 'butt', 'charge_end', 'throw', 'rocket'];
+const LEAP = { nian: ['charge', 'butt'], human: [null, 'throw', 'rocket_warn'] }, LEAPS = ['charge', 'butt', 'charge_end', 'throw', 'rocket_warn', 'rocket'];
 /** 沖天炮飛幾公尺會碰到年獸，碰不到就是無限遠。只給畫面用，有沒有打中由房主決定 */
 const meets = (q, actors) => { let m = 1e9; for (const n of actors) if (n.role === 'nian' && n.act !== 'dead') { const x = n.x - q.x, z = n.z - q.z, s = Math.sin(q.yaw), c = Math.cos(q.yaw), f = x * s + z * c, w = Math.abs(x * c - z * s), r = (n.act === 'puff' ? NIAN.puff.r : NIAN.r) * scaleOf(n) + HUMAN.rocket.r * bigOf(q); if (f > 0 && w < r) m = Math.min(m, Math.max(0, f - Math.sqrt(r * r - w * w))); } return m; };
 /** 還沒推完的位移 */
