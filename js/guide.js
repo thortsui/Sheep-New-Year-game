@@ -15,7 +15,7 @@ const PIC = {
 /** 等待室每招一句話；開場每招最多 6 個字 */
 const SAY = {
   charge: [`瞬間衝 ${NIAN.charge.dist} 公尺，衝時炸不到`, '往前撞飛'], butt: [`前面 ${Math.round(NIAN.butt.angle * 180 / Math.PI)} 度都頂飛`, '頂飛前面'], puff: [`彈回炮，冷卻固定 ${NIAN.cd[2]} 秒`, '彈回炮'],
-  dash: ['快跑一小段，躲開年獸', '快跑躲開'], throw: ['丟到選的地方，落地爆炸', '拖曳丟過去'], rocket: ['直直飛出去，瞄準再放', '拖曳瞄準'],
+  dash: ['快跑一小段，躲開年獸', '快跑躲開'], throw: ['先準備一下，再快快丟出', '拖曳丟過去'], rocket: ['站著準備一下，飛很快', '拖曳瞄準'],
 };
 const pic = d => { const e = el('i', 'pic'); e.innerHTML = svg(d); e.setAttribute('aria-hidden', 'true'); return e; };
 const line = (d, b, t) => { const e = el('li'), x = el('div'); x.append(el('b', '', b), el('span', '', t)); e.append(pic(d), x); return e; };

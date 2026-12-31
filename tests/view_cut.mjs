@@ -17,7 +17,7 @@ await Promise.all(sizes.map(async ([w, h]) => {
     }
     for (const [key, i, name] of [['KeyL', 2, '沖天炮'], ['KeyK', 1, '鞭炮'], ['KeyJ', 0, '衝刺']]) {
       await reset(); await p.evaluate(() => { const a = A(sheep.s.me); a.buff = 'triple'; a.buffT = 9; }); await p.keyboard.press(key); await p.waitForFunction(k => A(sheep.s.me).act === k, ['dash', 'throw', 'rocket_warn'][i], { polling: 5, timeout: 2000 }); await butt(); await p.waitForFunction(() => A(sheep.s.me).act === 'fly', null, { polling: 10, timeout: 2000 }); await ms(120); const a = await st(); if (i === 1) await shot('斷招提示');
-      ok(`${name}被打斷：保留頂飛提示，多一行「招式被打斷！」`, a.say.includes('被年獸頂飛了') && a.say.includes('招式被打斷！') && a.cut[0] === i, a); ok(`${name}被打斷：畫面上沒有炮`, !a.shots && !a.own, a); await ms(5200); const b = await st(); ok(`${name}被打斷：之後沒有爆炸，也沒有自己補放`, !b.boom && b.fired === (i === 2 ? 0 : 1) && ['idle', 'run'].includes(b.act), b);
+      ok(`${name}被打斷：保留頂飛提示，多一行「招式被打斷！」`, a.say.includes('被年獸頂飛了') && a.say.includes('招式被打斷！') && a.cut[0] === i, a); ok(`${name}被打斷：畫面上沒有炮`, !a.shots && !a.own, a); await ms(5200); const b = await st(); ok(`${name}被打斷：之後沒有爆炸，也沒有自己補放`, !b.boom && b.fired === (i ? 0 : 1) && ['idle', 'run'].includes(b.act), b);
       const out = await p.evaluate(() => { const e = document.getElementById('say'), r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }); ok(`${name}：提示沒有超出畫面`, !out);
     }
     // 對方看不到被取消的落點預警

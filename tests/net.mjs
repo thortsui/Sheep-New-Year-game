@@ -50,6 +50,21 @@ test('訪客當年獸衝撞：自己按下就衝，別人也看得到衝過去�
     assert.ok(A.find(q => q[1] > 1)[0] < 80, '自己的畫面要馬上衝：' + A.find(q => q[1] > 1)[0]);
   } close();
 });
+test('前搖和飛很快的炮：訪客看得到整段飛行，不瞬移、不拉回、不穿過頭；自己丟、射時，手放開和炮出現同時', async () => {
+  const { P, close } = await room(4, { net: { loss: .03 } }); await play(P); const [h, g, o, n] = P, S = h.sim, N = S.actor(n.me); S.dropGift = () => { }; S.s.gifts = []; const names = new Map([[h, '房主'], [g, '訪客'], [o, '旁邊的訪客']]);
+  for (const [who, i, d] of [[h, 2, 12], [g, 2, 12], [g, 2, 5], [h, 2, 3], [h, 1, 9], [g, 1, 9], [g, 1, 4]]) {
+    S.s.left = 50; S.s.shots = []; for (const p of P) Object.assign(S.actor(p.me), { x: -12, z: -12 + P.indexOf(p) * 2, y: 0, vx: 0, vz: 0, act: 'idle', actT: 0, inv: 0, cd: [0, 0, 0], buff: '', pushT: 0, calmT: 0 }); Object.assign(S.actor(who.me), { x: 3.6, z: 11, yaw: Math.PI }); Object.assign(N, { x: 3.6, z: 11 - d, hp: 50, hpMax: 50 }); for (const p of P) p.input({ mx: 0, mz: 0, yaw: Math.PI }); for (let k = 0; k < 60; k++) { P.forEach(p => p.frame()); await wait(16); }
+    const V = [h, g, o].map(p => ({ p, L: [], boom: 0 })), t0 = performance.now(); for (const v of V) v.p.evs.length = 0; who.skill(i, Math.PI, i === 1 ? { x: 3.6, z: 11 - d } : null);
+    while (performance.now() - t0 < 1500) { for (const v of V) { const f = v.p.frame(), q = f.shots[0], a = f.actors.find(a => a.id === who.me); assert.ok(f.shots.length < 2); v.L.push({ t: performance.now() - t0, z: q ? 11 - q.z : null, act: a.act, actT: a.actT }); if (!v.boom && v.p.evs.some(e => e.t === 'boom')) v.boom = performance.now() - t0; } await wait(5); }
+    for (const { p, L, boom } of V) {
+      const t = `${names.get(who)}${i === 1 ? '丟' : '射'} ${d} 公尺，${names.get(p)}看：`, A = L.filter(q => q.z !== null), v = i === 1 ? d / .35 : 60, e = p.evs.find(e => e.t === 'boom'), end = 11 - e.z, guest = p !== h; assert.ok(A.length >= (d < 6 && i === 2 ? 1 : 3), t + '只看到 ' + A.length + ' 格');
+      if (guest) { assert.ok(A[0].z < v * .025 + .3, t + '一出現就在 ' + A[0].z); assert.ok(end - A.at(-1).z < v * .03 + .5, t + `最後停在 ${A.at(-1).z}，炸在 ${end}`); } assert.ok(A.at(-1).z < end + .3, t + '飛過頭 ' + A.at(-1).z); assert.ok(boom && L.every(q => q.t < boom + (guest ? 1 : 40) || q.z === null), t + '炸了還看得到');
+      A.forEach((q, k) => { if (!k) return; const s = q.z - A[k - 1].z; assert.ok(s > -.3, t + '拉回 ' + s); assert.ok(s < v * (q.t - A[k - 1].t) / 1000 * 1.6 + 1.2, t + '瞬移 ' + s); });
+      const W = i === 1 ? ['throw', .4] : ['rocket_warn', .6], on = L.filter(q => q.act === W[0] && q.actT < W[1] - 1e-6); assert.ok(on.length > 10, t + '看不到準備動作'); const gap = A[0].t - on.at(-1).t; assert.ok(gap > -1 && gap < 75, t + `手放開到炮出現隔 ${gap.toFixed(0)} 毫秒`); const len = on.at(-1).t - on[0].t; assert.ok(len > W[1] * 1000 - 140 && len < W[1] * 1000 + 260, t + `準備了 ${len.toFixed(0)} 毫秒`); on.forEach((q, k) => assert.ok(!k || q.actT >= on[k - 1].actT - .05, t + '準備動作倒退'));
+    }
+  }
+  close();
+});
 test('訪客亂送資料：不影響房主，太多就請出去', async () => {
   const { P, close } = await room(3); await play(P); const g = P[1], id = g.me, h = P[0]; for (const m of [{ k: 's', i: 9, y: 0 }, { k: 's', i: 0, y: 1e9 }, { k: 'vol', v: 'x' }, { k: 'room', r: {} }, { k: 'perf', v: -5 }, { k: 's', i: 1, y: 0, x: 1e9, z: 0 }, { k: 's', i: 1, y: 0, x: 'a', z: 0 }, { k: 's', i: 1, y: 0, x: 3 }, { k: 's', i: 1, y: 0, x: null, z: null }, { k: 's', i: 1, y: 0, x: 13.5, z: 0 }]) g.put(g.wire, m); g.raw(g.wire, new ArrayBuffer(7), true); g.raw(g.wire, '{{{'); await wait(400); assert.equal(h.room.players.length, 3); assert.ok(h.sim.actor(id)); assert.ok(!h.sim.s.shots.length && !g.evs.some(e => e.t === 'throw'), '亂填的落點丟出去了'); const cd = h.sim.actor(id).cd; for (let i = 0; i < 6; i++) g.put(g.wire, { k: 's', i: 0, y: 0 }); await wait(300); assert.ok(cd[0] > 0 && h.sim.actor(id).cd[0] > 0);
   for (let i = 0; i < 60; i++) { g.put(g.wire, { k: 'zzz' }); await wait(15); } await until(() => g.st === 'idle', 2000, '請出去'); assert.equal(h.room.players.length, 2); close();
