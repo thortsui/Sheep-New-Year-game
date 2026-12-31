@@ -1,7 +1,7 @@
 // 所有可調的數值都在這裡。距離公尺、時間秒（NET 是毫秒）。
 // 【定】＝使用者決定，不可自行更改；其餘是建議值，可以調。規則說明見 docs/遊戲規格.md
 
-export const VERSION = '16';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
+export const VERSION = '17';            // 連線版本：協定或規則改了就加一，兩邊不同會請玩家重新整理
 
 /** 場地：以原點為中心的正方形，角色中心可走 ±half。blocks 是障礙物（擋人、擋衝撞、擋沖天炮）；h 是畫面用的參考高度 */
 export const ARENA = {
@@ -49,9 +49,8 @@ export const NIAN = {
   push: { dist: 1.5, time: .18 },   // 【定】被炸到扣血時往後推幾公尺；time 是幾秒內推完
   stun: { time: .5, immune: 2.5, again: false },   // 【定】後退完再暈幾秒。【建議】immune 是暈完後幾秒內不會再暈（照樣扣血和後退）；again 是暈的時候再被炸要不要重新計時
   cool: { from: 4, step: 0.06, min: 0.5 },   // 超過 from 個一般人後，每人少 step，最低 min
-  hpPer: 3,          // 【定】總血量＝一般人數×3，再加 (一般人數−1)×hpMore，多隻平分
-  hpMore: 1,         // 【定】每多一個一般人，額外再加幾滴（1 人 3、2 人 7、5 人 19、10 人 39）
-  hpMin: 3,          // 每隻最少幾滴
+  hpPer: 5,          // 【定】總血量＝一般人數（含電腦）×5，多隻平分、除不盡進位（1 個一般人 5、2 個 10、4 個 20、8 個對 2 隻各 20、24 個對 6 隻各 20）。單隻最多是 29 個一般人對 1 隻的 145，快照用一個位元組（255）裝得下
+  hpMin: 3,          // 每隻最少幾滴：年獸比一般人多很多時才用得到（例如 1 個一般人對 7 隻，平分只剩 1 滴）
 };
 
 /** 紅包：碰到就隨機得到自己陣營的一種效果，新的蓋掉舊的。【定】every、rush、rushEvery、time 裡的秒數（reset、refresh 除外）、small、spread、砲的 2 倍 */
@@ -124,8 +123,8 @@ export const NET = {
 
 /** 【定】依總人數建議幾隻年獸：每 5 人一組，不滿也算一隻 */
 export const suggestNian = n => Math.max(1, Math.min(GAME.maxNian, Math.ceil(n / 5)));
-/** 每隻年獸的血量 */
-export const nianHp = (humans, nians) => Math.max(NIAN.hpMin, Math.ceil((humans * NIAN.hpPer + Math.max(0, humans - 1) * NIAN.hpMore) / Math.max(1, nians)));
+/** 每隻年獸的血量。humans 是開局時的一般人數，含電腦 */
+export const nianHp = (humans, nians) => Math.max(NIAN.hpMin, Math.ceil(humans * NIAN.hpPer / Math.max(1, nians)));
 /** 年獸跑速是一般人的幾倍。humans 是開局時的一般人數，含電腦 */
 export const nianFast = humans => { const { from: [a, x], to: [b, y], min } = NIAN.speed; return Math.max(min, Math.min(y, x + (y - x) * (humans - a) / (b - a))); };
 /** 年獸冷卻倍率 */

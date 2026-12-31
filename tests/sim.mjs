@@ -9,11 +9,11 @@ let n = 0, bad = 0; const test = (t, f) => { try { f(); n++; console.log('  通�
 const make = (nians, humans) => { const P = [...nians.map((_, i) => ({ id: i + 1, role: 'nian' })), ...humans.map((_, i) => ({ id: i + 10, role: 'human' }))], s = Sim.create(P, 7); s.s.phase = 'play'; s.s.pre = 0; nians.forEach((p, i) => Object.assign(s.actor(i + 1), { x: p[0], z: p[1], yaw: p[2] ?? 0 })); humans.forEach((p, i) => Object.assign(s.actor(i + 10), { x: p[0], z: p[1], yaw: p[2] ?? 0 })); return s; };
 const run = (s, sec, f) => { const ev = []; for (let i = 0; i < Math.round(sec / DT); i++) { f && f(s, i); s.step(); ev.push(...s.take()); } return ev; }, near = (a, b, e = .12) => assert.ok(Math.abs(a - b) <= e, `${a} 應該接近 ${b}`), dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), has = (ev, t) => ev.filter(e => e.t === t);
 
-test('血量公式：每位一般人 3 滴、每多一人再加 1 滴，多隻平分、無條件進位，每隻最少 3 滴', () => {
+test('血量公式：每位一般人 5 滴，多隻平分、無條件進位，每隻最少 3 滴', () => {
   const hp = (h, k) => Sim.create([...Array(h + k)].map((_, i) => ({ id: i + 1, role: i < k ? 'nian' : 'human' }))).s.actors[0].hp;
-  assert.deepEqual([hp(1, 1), hp(2, 1), hp(4, 1), hp(5, 1), hp(8, 1), hp(10, 1), hp(29, 1)], [3, 7, 15, 19, 31, 39, 115]); assert.deepEqual([hp(8, 2), hp(4, 2), hp(7, 2), hp(6, 3), hp(1, 3), hp(3, 2), hp(24, 6)], [16, 8, 14, 8, 3, 6, 16]); assert.equal(nianHp(10, 3), 13); assert.equal(nianHp(0, 1), 3);
-  { const s = Sim.create([...Array(30)].map((_, i) => ({ id: i + 1, role: i ? 'human' : 'nian' }))), a = unpack(pack(s.s)).actors[0]; assert.deepEqual([a.hp, a.hpMax], [115, 115], '血量最多時打包不會壞'); }
-  for (let n = 2; n <= 30; n++) for (let k = 1; k < n; k++) assert.equal(nianHp(n - k, k), Math.max(3, Math.ceil(((n - k) * 4 - 1) / k)));
+  assert.deepEqual([hp(1, 1), hp(2, 1), hp(4, 1), hp(5, 1), hp(8, 1), hp(10, 1), hp(29, 1)], [5, 10, 20, 25, 40, 50, 145]); assert.deepEqual([hp(8, 2), hp(4, 2), hp(7, 2), hp(6, 3), hp(1, 3), hp(3, 2), hp(24, 6)], [20, 10, 18, 10, 3, 8, 20]); assert.equal(nianHp(10, 3), 17); assert.equal(nianHp(1, 7), 3); assert.equal(nianHp(0, 1), 3);
+  { const s = Sim.create([...Array(30)].map((_, i) => ({ id: i + 1, role: i ? 'human' : 'nian' }))), a = unpack(pack(s.s)).actors[0]; assert.deepEqual([a.hp, a.hpMax], [145, 145], '血量最多時打包不會壞'); }
+  for (let n = 2; n <= 30; n++) for (let k = 1; k < n; k++) { const v = nianHp(n - k, k); assert.equal(v, Math.max(3, Math.ceil((n - k) * 5 / k))); assert.ok(v >= 3 && v <= 145, '裝得進一個位元組'); }
 });
 test('年獸數量建議與冷卻隨人數縮短', () => { assert.deepEqual([2, 5, 6, 10, 11, 15, 16, 20, 21, 25, 26, 30].map(suggestNian), [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]); assert.equal(coolScale(4), 1); near(coolScale(5), .94, 1e-9); near(coolScale(11), .58, 1e-9); assert.equal(coolScale(50), .5); assert.deepEqual(cdMax('human', 11), [4, 3, 6]); near(cdMax('nian', 9)[0], 3.5, 1e-9); });
 test('冷卻時間：衝撞5 頂0 變澎10；衝刺4 鞭炮3 沖天炮6', () => {
