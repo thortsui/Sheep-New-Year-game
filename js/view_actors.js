@@ -42,8 +42,8 @@ export class Human {
   update(dt, a, mood) {
     this.t += dt; const t = this.t, act = mood || a.act || 'idle', T0 = a.actT || 0; let sp = Math.hypot(a.vx || 0, a.vz || 0); if (mood) sp = 0; this.sp += (sp - this.sp) * min(1, dt * 12);
     const L = this.lw, H = this.hw; L[0] = L[1] = L[2] = H[0] = H[1] = H[2] = 0; let lift = 0, tilt = 0, rate = 20, ground = true; const run = clamp(this.sp / 2.2), br = sin(t * 2.4) * .03;
-    if (run > .05) this.ph += dt * 11.3;   // 步幅跟著速度變大，步頻固定，腳往後踩的距離才和前進的一樣，不會滑步
-    const p = this.ph, s = sin(p), A = .85 * run;
+    const fast = clamp((this.sp - 2.3) / 1.15); if (run > .05) this.ph += dt * (11.3 + 3.7 * fast);   // 每秒 2.3 公尺以下步頻固定、步幅跟著速度變大；再快（走路是 3.45）步幅和步頻各加一些，腳往後踩的距離才和前進的一樣，不會滑步
+    const p = this.ph, s = sin(p), A = .85 * run * (1 + .4 * fast);
     // 底：待機與跑
     const kneeL = run * (.35 + 1.05 * max(0, cos(p + .5))), kneeR = run * (.35 + 1.05 * max(0, -cos(p + .5)));
     this.leg('L', s * A + .1 * run, kneeL); this.leg('R', -s * A + .1 * run, kneeR); const sw = s * .95 * run;
@@ -138,9 +138,9 @@ export class Nian {
   /** 被炸到：身體往後仰一下。只疊在原本的動作上，不會蓋掉正在用的技能；(x,z)＝被推去的方向 */
   hit(x = 0, z = 0) { this.hitT = .32; const l = Math.hypot(x, z); this.hv = l > .01 ? [x / l, z / l] : [-sin(this.group.rotation.y), -cos(this.group.rotation.y)]; }
   update(dt, a, mood) {
-    this.t += dt; const t = this.t, act = mood || a.act || 'idle', T0 = a.actT || 0, W = {}, S = (n, x, y = 0, z = 0) => W[n] = [x, y, z]; let sp = Math.hypot(a.vx || 0, a.vz || 0); if (mood) sp = 0; this.sp += (min(sp / (this.k || 1), 22) - this.sp) * min(1, dt * 12);   // 體型越大步伐越慢，縮小時小碎步
+    this.t += dt; const t = this.t, act = mood || a.act || 'idle', T0 = a.actT || 0, W = {}, S = (n, x, y = 0, z = 0) => W[n] = [x, y, z]; let sp = Math.hypot(a.vx || 0, a.vz || 0); if (mood) sp = 0; this.sp += (min(sp / (this.k || 1), 34) - this.sp) * min(1, dt * 12);   // 體型越大步伐越慢，縮小時小碎步
     // 步伐：每隻腳一圈分成「著地往後掃」和「抬起來收回前面」兩段。往後掃的速度＝前進速度，蹄碰地的時候才不會滑；跑越快掃得越快、騰空越久（像馬在奔），步頻只增加一點點，不會快到像抽搐
-    const run = clamp(this.sp / 2.5), pace = min(4, 1 + .19 * this.sp), A = min(.8, run * (.35 + .045 * this.sp)), land = clamp(2 * A * LEG * pace / max(this.sp, .1), .15, .6), p = (this.ph += dt * pace * 2 * PI), s = sin(p), c = cos(p), br = sin(t * 2) * 2;
+    const run = clamp(this.sp / 2.5), pace = min(4, 1 + .14 * this.sp), A = min(.8, run * (.35 + .045 * this.sp)), land = clamp(2 * A * LEG * pace / max(this.sp, .1), .15, .6), p = (this.ph += dt * pace * 2 * PI), s = sin(p), c = cos(p), br = sin(t * 2) * 2;
     /** 一隻腳現在的 [往後擺幾度, 抬起來多少 0～1]；off 是這隻腳比左前腳晚多少圈 */
     const leg = off => { const u = ((p / (2 * PI) - off) % 1 + 1) % 1; if (u < land) return [A * (2 * u / land - 1) / D2R, 0]; const y = (u - land) / (1 - land); return [A * cos(PI * y) / D2R, sin(PI * y)]; }, [fl, flh] = leg(0), [fr, frh] = leg(.09), [bl, blh] = leg(.5), [bk, bkh] = leg(.59); let pit = 0, lift = 0, puff = 0, roll = 0, rate = 18, push = 0, wag = 0, sway = 0; if (this.was !== act) { if (this.was === 'puff') this.sv = -7; this.was = act; }
     S('spine', br * .4 + run * 4 * c); S('chest', run * -4 * c); S('neck', br + run * (6 + 7 * s)); S('head', -br - run * (5 + 6 * s), (1 - run) * sin(t * .8) * 14); S('jaw', 4 + run * 7 + br); S('tail_0', run * 18 + sin(t * 3) * 6, 0, sin(t * 4) * 10); S('tail_1', 0, 0, sin(t * 4 - .6) * 10); S('tail_2', 0, 0, sin(t * 4 - 1.2) * 12); S('earL_0', 0, 8 + 8 * sin(t * 2.3), 0); S('earR_0', 0, -8 - 8 * sin(t * 2.3), 0);
